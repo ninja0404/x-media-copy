@@ -1,6 +1,40 @@
 # X 媒体复制
 
-在 macOS 的 Google Chrome 中把 X 推文里的媒体复制为文件。鼠标移到图片、GIF 或视频上，点击右上角的复制图标。也可以按住 **⌥ Option** 单击媒体。页面顶部显示「已复制」后，到微信、飞书或访达按 **⌘V**。
+在 Mac 上把 X（Twitter）里的图片、GIF 动图和 MP4 视频复制为文件，直接粘贴到微信、飞书或访达。
+
+**[下载 macOS 安装包 · v0.4.0 测试版](https://github.com/ninja0404/x-media-copy/releases/download/v0.4.0/X-Media-Copy-0.4.0-macOS.pkg)** · [版本说明与校验值](https://github.com/ninja0404/x-media-copy/releases/tag/v0.4.0) · [Agent 安装指南](INSTALL.md)
+
+支持 macOS 13 及以上版本（Apple 芯片和 Intel）和 Google Chrome 140 及以上版本。一个 `.pkg` 内含 Mac 剪贴板助手和 Chrome 扩展，无需安装开发工具或 FFmpeg。
+
+## 让 Agent 帮你安装
+
+把下面整段复制给能操作你这台 Mac 的 Agent（例如 Codex）。不用提前下载文件或克隆仓库。
+
+```text
+请在我当前的 Mac 用户下安装「X 媒体复制」v0.4.0 测试版。
+先阅读 https://raw.githubusercontent.com/ninja0404/x-media-copy/v0.4.0/INSTALL.md
+按指南检查环境、下载并校验项目发布的 .pkg，说明未签名风险，等我确认后安装。
+请在我使用的 Google Chrome 中加载扩展，核对版本和「已就绪」状态。
+如果有一步必须由我操作，请告诉我具体怎么做，完成后继续验证。不要关闭系统安全保护或发送消息。
+```
+
+> **安装前请了解**　测试包尚未使用 Developer ID 签名，也未通过 [Apple 公证](https://support.apple.com/zh-cn/102445)，macOS 可能会阻止安装。只在信任来源时继续。扩展尚未上架 Chrome 网上应用店，首次安装需要在 Chrome 中启用开发者模式并加载扩展。
+
+<details>
+<summary>手动安装或更新（如果 Agent 已装好 .pkg，请从第 2 步继续）</summary>
+
+1. 下载并核对[测试版安装包](https://github.com/ninja0404/x-media-copy/releases/tag/v0.4.0)后，双击 `X-Media-Copy-0.4.0-macOS.pkg`，按提示为当前用户安装。
+2. 在 Chrome 地址栏打开 `chrome://extensions/`，启用「开发者模式」，点击[加载已解压的扩展程序](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked)。
+3. 在目录选择窗口按 **⌘⇧G**，粘贴 `~/Library/Application Support/X Media Copy/extension`，按回车，选择该文件夹。
+4. 在 Chrome 工具栏的扩展菜单中打开「X 媒体复制」，确认显示 **v0.4.0** 和 **已就绪**，然后刷新已打开的 X 页面。
+
+更新时安装新版 `.pkg`，在扩展管理页点「重新加载」并刷新 X。Chrome 会继续使用首次加载的目录。若最初加载的是源码目录，请先同步源码，避免重复加载。
+
+</details>
+
+## 使用
+
+鼠标移到媒体上，点击右上角的复制图标，也可以按住 **⌥ Option** 单击媒体。页面顶部显示「已复制」后，到微信、飞书或访达按 **⌘V**。
 
 多图推文会按每张图片的可见范围定位按钮。只露出一条窄边时，横滑展开图片或按住 **⌥** 单击即可复制。深色提示浮条跟随时间线居中，显示文件格式和大小，有可用画面时会显示圆形缩略图。
 
@@ -13,19 +47,6 @@
 | X 以 MP4 播放的 GIF | 按实际画面时间在本机生成循环 GIF，高帧率素材按每 50 毫秒选一帧，极短动图保留至少两帧，长边最多 640 像素 |
 
 接收应用自行决定展示为预览、动图还是附件。X 可能已经对上传内容做过压缩或转码。
-
-## 安装
-
-适用于 macOS 13 及以上版本的 Apple 芯片和 Intel Mac，需 Google Chrome 140 或更新版本。安装包包含预编译的本机助手和 Chrome 扩展文件。用户无需安装 Xcode、Swift 编译器、Homebrew、FFmpeg、ffprobe 或 Node.js。
-
-当前是本地测试包，尚未使用 Developer ID 签名或通过 [Apple 公证](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)，也未上架 Chrome 网上应用店。通过网络接收的安装包可能被 macOS 拦截。请勿关闭系统安全保护。
-
-1. 双击 `X-Media-Copy-0.4.0-macOS.pkg`，按提示为当前用户安装。
-2. 在 Chrome 地址栏打开 `chrome://extensions/`，启用开发者模式，点击[加载已解压的扩展程序](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked)。
-3. 在目录选择窗口按 **⌘⇧G**，粘贴 `~/Library/Application Support/X Media Copy/extension`，回车后选择该文件夹。
-4. 刷新 X 页面。点击浏览器工具栏的扩展图标，看到「已就绪」即可使用。
-
-更新时运行新版安装包，然后在扩展管理页点「重新加载」并刷新 X。点击工具栏的扩展图标，核对版本号和助手状态。Chrome 会继续使用首次加载时选择的文件夹。开发者若从源码目录加载，请同步源码后重新加载，无需添加第二份扩展。
 
 ## 支持范围
 
