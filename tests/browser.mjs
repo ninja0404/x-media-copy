@@ -17,6 +17,9 @@ const cdn = "https://video.twimg.com/";
 const pbs = "https://pbs.twimg.com/";
 const poster = pbs + "amplify_video_thumb/42/img/clip.jpg";
 const movie = cdn + "amplify_video/42/vid/avc1/1280x720/sample.mp4?tag=12";
+const cardId = "9007199254740993";
+const cardPoster = pbs + "amplify_video_thumb/" + cardId + "/img/card.jpg";
+const cardMovie = cdn + "amplify_video/" + cardId + "/vid/avc1/1280x720/card.mp4?tag=17";
 const gifURL = name => cdn + "tweet_video/" + name + ".mp4";
 const originalGif = pbs + "media/Original?format=gif&name=orig";
 const sources = new Map();
@@ -28,6 +31,12 @@ function fixture(file, spec, ...args) {
   const path = join(dir, file);
   execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", spec, "-an", ...args, path]);
   return readFileSync(path);
+}
+
+function websiteCard(encoded) {
+  return { card: { legacy: { binding_values: [
+    { key: "unified_card", value: { type: "STRING", string_value: encoded } }
+  ] } } };
 }
 
 function result(file) {
@@ -188,6 +197,8 @@ try {
   sources.set(pbs + "media/First?format=jpg&name=orig", jpg);
   sources.set(pbs + "media/Second?format=png&name=orig", png);
   sources.set(movie, mp4);
+  const cardVideo = fixture("card.mp4", "testsrc2=size=160x90:rate=2:duration=61", "-c:v", "libx264");
+  sources.set(cardMovie, cardVideo);
   for (const { name, width, height, rate, frames, options = [] } of animations) {
     sources.set(gifURL(name), fixture(name + ".mp4", `testsrc2=size=${width}x${height}:rate=${rate}`,
       "-frames:v", String(frames), "-c:v", "libx264", ...options));
@@ -203,6 +214,8 @@ try {
     ...animations.map(({ name }) => `<div data-testid="videoPlayer"><video poster="${pbs}tweet_video_thumb/${name}.jpg"></video></div>`),
     '<a href="/a/status/3/photo/1"><img src="' + pbs + 'media/Original.gif"></a>',
     '</article>',
+    '<article><div><video id="card" poster="' + cardPoster + '" src="blob:https://x.com/player" preload="none"></video>',
+    '<a href="https://example.org/" style="position:absolute;inset:0">了解更多</a></div></article>',
     '<style>body{min-height:1100px}#clip{position:absolute;left:453px;top:380px;width:598px;overflow:clip}#rail{display:flex;overflow:auto hidden;gap:4px;padding:0 64px;scrollbar-width:none}#rail a{flex:none;overflow:hidden;border:1px solid silver;border-radius:12px}#rail img{width:412px;height:350px}</style>',
     '<div id="clip"><div id="rail">',
     '<a href="/a/status/2/photo/1"><img src="' + pbs + 'media/Left?format=jpg&name=small"></a>',
@@ -226,12 +239,22 @@ try {
     if (url.endsWith("HomeTimeline")) return route.fulfill({ json: { data: { media: [
       { type: "photo", media_url_https: pbs + "media/Second.png" }
     ] } } });
-    if (url.endsWith("TweetDetail")) return route.fulfill({ json: { data: { media: [
-      { type: "video", media_url_https: poster, video_info: { variants: [
-        { bitrate: 300, url: movie.replace("sample", "small") },
-        { bitrate: 2500, url: movie }, { url: movie.replace("mp4", "m3u8") }
-      ] } }
-    ] } } });
+    if (url.endsWith("TweetDetail")) {
+      const card = JSON.stringify({ type: "video_website", media_entities: {
+        ["13_" + cardId]: { type: "video", media_url_https: cardPoster, video_info: { variants: [
+          { bitrate: 300, url: cardMovie.replace("card.mp4", "small.mp4") },
+          { bitrate: 2500, url: cardMovie }, { url: cardMovie.replace("mp4", "m3u8") },
+          { bitrate: 5000, url: movie }, null
+        ] } }
+      } });
+      return route.fulfill({ json: { data: {
+        media: [{ type: "video", media_url_https: poster, video_info: { variants: [
+          { bitrate: 300, url: movie.replace("sample", "small") },
+          { bitrate: 2500, url: movie }, { url: movie.replace("mp4", "m3u8") }
+        ] } }],
+        replies: [websiteCard(card), websiteCard("{")]
+      } } });
+    }
     if (route.request().resourceType() === "image") return route.fulfill({ contentType: "image/jpeg", body: jpg });
     requests.push(url);
     if (!sources.has(url)) return route.fulfill({ status: 404 });
@@ -287,12 +310,20 @@ try {
   }
   await page.locator('img[src$="/Original.gif"]').click({ modifiers: ["Alt"] });
   assert.deepEqual(readFileSync(await copied("X-Original.gif")), original);
+  await page.evaluate(() => window.scrollTo(0, 250));
+  const box = await page.locator("#card").evaluate(el => el.getBoundingClientRect().toJSON());
+  await page.mouse.move(box.left + 100, box.top + 100);
+  await page.waitForFunction(([x, y]) => document.elementFromPoint(x, y)?.localName === "x-media-copy",
+    [box.right - 26, box.top + 26], { timeout: 3000 });
+  await page.mouse.click(box.right - 26, box.top + 26);
+  assert.deepEqual(readFileSync(await copied("X-" + cardId + ".mp4")), cardVideo);
+  assert.equal(page.url(), "https://x.com/home");
   assert.deepEqual(errors, []);
   assert.deepEqual(requests.filter(url => sources.has(url)), [
     pbs + "media/Right?format=png&name=orig", pbs + "media/Second?format=png&name=orig",
-    pbs + "media/First?format=jpg&name=orig", movie, ...animations.map(({ name }) => gifURL(name)), originalGif
+    pbs + "media/First?format=jpg&name=orig", movie, ...animations.map(({ name }) => gifURL(name)), originalGif, cardMovie
   ]);
-  console.log("通过 MV3 加载、深色浮条、轮播裁切、滚动与缩放、⌥ 点击、XHR 和 fetch、原文件逐字节对比、跨块传输、原生与转换 GIF（含变帧率及两帧动图）和 macOS 文件剪贴板验证。");
+  console.log("通过 MV3 加载、深色浮条、轮播裁切、滚动与缩放、⌥ 点击、XHR 和 fetch、普通视频与评论区卡片、原文件逐字节对比、跨块传输、原生与转换 GIF（含变帧率及两帧动图）和 macOS 文件剪贴板验证。");
 } finally {
   await context?.close();
   rmSync(dir, { recursive: true, force: true });

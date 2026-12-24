@@ -63,6 +63,7 @@ test("非媒体地址、伪造域名、非原图、凭据、片段均被拒绝",
   for (const value of [null, {}, 1, "blob:https://x.com/123", "file:///tmp/sample",
     original.replace("https:", "http:"), original.replace("orig", "small"), original.replace("pbs", "test@pbs"),
     original.replace("com/", "com.example/"), original.replace("media", "profile_images"),
+    cdn + "amplify_video/42/vid/avc1/0/0/1280x720/init.mp4?tag=17",
     high.replace("vid/", "pl/"), high.replace(".mp4", ".m3u8"), high.replace(".mp4", ".m4s")]) {
     for (const kind of ["video", "gif", "photo"]) assert.equal(XMedia.validate({ kind, url: value }), undefined);
   }

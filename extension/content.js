@@ -103,7 +103,7 @@
       return notify(null, "error", "媒体已切换，请重新选择");
     }
     const media = current.media;
-    if (!media) return notify(null, "error", "没有找到完整 MP4，请打开这条推文再试");
+    if (!media) return notify(null, "error", "未找到可复制的完整 MP4");
     const pending = "正在复制" + names[media.kind];
     notify(current, "busy", pending);
     let port;

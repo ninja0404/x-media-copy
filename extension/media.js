@@ -25,7 +25,8 @@ globalThis.XMedia = (() => {
     const gif = url.pathname.match(/^\/tweet_video\/([\w-]+)\.mp4$/i);
     if (gif) return { kind: "gif", id: gif[1], url: url.href };
     const video = url.pathname.match(/^\/(?:ext_tw|amplify)_video\/(\d+)\/(?:pu\/)?vid\/[\w./-]+\.mp4$/i);
-    if (video) return { kind: "video", id: video[1], url: url.href };
+    const timedSegment = /\/\d+\/\d+\//.test(url.pathname);
+    if (video && !timedSegment) return { kind: "video", id: video[1], url: url.href };
   }
 
   function photo(item) {

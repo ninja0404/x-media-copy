@@ -7,6 +7,20 @@
       && !/message|chat|inbox/i.test(pathname);
   };
 
+  function cardMedia(bindings) {
+    const value = Array.isArray(bindings)
+      ? bindings.find(entry => entry?.key === "unified_card")?.value
+      : bindings.unified_card;
+    const encoded = value?.string_value ?? value?.stringValue;
+    if (typeof encoded !== "string") return;
+    try {
+      const card = JSON.parse(encoded);
+      return card?.media_entities ?? card?.mediaEntities;
+    } catch (error) {
+      console.debug("[X 媒体复制] 忽略无法解析的视频卡片", error.name);
+    }
+  }
+
   function publish(payload) {
     const stack = [payload];
     while (stack.length) {
@@ -15,17 +29,20 @@
       const poster = item.media_url_https ?? item.mediaUrlHttps ?? item.preview_image_url;
       if (poster && ["photo", "video", "animated_gif"].includes(item.type)) {
         const variants = (item.video_info ?? item.videoInfo)?.variants ?? item.variants;
-        if (item.type === "photo" || Array.isArray(variants)) {
+        const files = Array.isArray(variants) ? variants.filter(v => typeof v?.url === "string") : [];
+        if (item.type === "photo" || files.length) {
           document.dispatchEvent(new CustomEvent("xmc:media", {
             detail: {
               type: item.type,
               poster,
               link: item.expanded_url ?? item.expandedUrl,
-              variants: variants?.map(({ url, bitrate, bit_rate }) => ({ url, bitrate: bitrate ?? bit_rate }))
+              variants: files.map(({ url, bitrate, bit_rate }) => ({ url, bitrate: bitrate ?? bit_rate }))
             }
           }));
         }
       } else {
+        const bindings = item.binding_values ?? item.bindingValues;
+        if (bindings) stack.push(cardMedia(bindings));
         for (const child of Object.values(item)) {
           if (child && typeof child === "object") stack.push(child);
         }
