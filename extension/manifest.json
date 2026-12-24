@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "X 媒体复制",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "从 X 推文一键复制原尺寸图片、GIF 动图和 MP4 视频，直接粘贴到 Mac 应用。",
   "minimum_chrome_version": "140",
   "icons": {
@@ -19,7 +19,7 @@
     {
       "matches": ["https://x.com/*", "https://twitter.com/*"],
       "exclude_matches": ["https://*/messages*", "https://*/i/chat*"],
-      "js": ["media.js", "content.js"],
+      "js": ["media.js", "controls.js", "content.js"],
       "run_at": "document_start"
     },
     {

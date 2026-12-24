@@ -1,6 +1,8 @@
 # X 媒体复制
 
-在 macOS 的 Google Chrome 中把 X 推文里的媒体复制为文件。鼠标移到图片、GIF 或视频上，点击右上角的复制按钮。也可以按住 **⌥ Option** 单击媒体。看到「已复制」后，到微信、飞书或访达按 **⌘V**。
+在 macOS 的 Google Chrome 中把 X 推文里的媒体复制为文件。鼠标移到图片、GIF 或视频上，点击右上角的复制图标。也可以按住 **⌥ Option** 单击媒体。页面顶部显示「已复制」后，到微信、飞书或访达按 **⌘V**。
+
+多图推文会按每张图片的可见范围定位按钮。只露出一条窄边时，横滑展开图片或按住 **⌥** 单击即可复制。
 
 | 推文媒体 | 剪贴板里的文件 |
 | --- | --- |
@@ -37,7 +39,7 @@
 
 ## 开发和验证
 
-Chrome 直接加载 `extension/`，没有打包步骤。`observe.js` 提取媒体字段，`media.js` 匹配并校验来源，`content.js` 管理页面交互，`background.js` 下载和传输文件。`native/Clipboard.swift` 负责文件校验、GIF 转换和写入系统剪贴板。
+Chrome 直接加载 `extension/`，没有打包步骤。`observe.js` 提取媒体字段，`media.js` 匹配并校验来源，`content.js` 负责选中媒体和计算可见范围，`controls.js` 渲染按钮和提示，`background.js` 下载和传输文件。`native/Clipboard.swift` 负责文件校验、GIF 转换和写入系统剪贴板。
 
 使用 Node.js 20 或更新版本在项目根目录运行以下命令。
 

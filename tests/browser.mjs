@@ -36,6 +36,45 @@ function result(file) {
   }
 }
 
+async function carousel(page) {
+  const paint = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const hitsCopy = (x, y) => page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.localName === "x-media-copy", [x, y]);
+  const rail = page.locator("#rail");
+  await page.mouse.move(990, 512);
+  await paint();
+  const outside = await page.evaluate(() => {
+    const right = document.querySelector("#rail").getBoundingClientRect().right;
+    for (let x = right; x < innerWidth; x++) {
+      if (document.elementFromPoint(x, 407)?.localName === "x-media-copy") return x;
+    }
+    return null;
+  });
+  assert.equal(outside, null, "复制按钮越过轮播右边界 1051px，侵入侧栏");
+  assert.ok(await hitsCopy(1025, 407), "露出一部分的右图也可复制");
+  await page.mouse.move(955, 512);
+  await page.locator("#clip").evaluate(el => { el.style.width = "522px"; });
+  await paint();
+  assert.ok(!await hitsCopy(1025, 407) && !await hitsCopy(949, 407), "可见宽度放不下按钮时不显示");
+  await page.locator("#clip").evaluate(el => { el.style.width = ""; });
+  await paint();
+  assert.ok(await hitsCopy(1025, 407), "轮播加宽后重新定位");
+  await page.evaluate(() => window.scrollTo(0, 100));
+  await paint();
+  assert.ok(await hitsCopy(1025, 307) && !await hitsCopy(1025, 407), "纵向滚动后按钮随图移动");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await paint();
+  await page.mouse.move(810, 512);
+  await paint();
+  assert.ok(await hitsCopy(904, 407), "第一张图的按钮应贴合自身右边缘");
+  await rail.evaluate(el => { el.scrollLeft = 315; });
+  await paint();
+  assert.ok(await hitsCopy(1007, 407), "横滑后跟随鼠标下的第二张图");
+  await page.mouse.click(1007, 407);
+  await page.mouse.move(1100, 512);
+  await paint();
+  assert.ok(!await hitsCopy(1007, 407), "移出轮播后隐藏按钮且不遮挡图片");
+}
+
 async function copied(file) {
   for (let n = 0; n < 100; n++) {
     if (result(file)) {
@@ -89,6 +128,7 @@ try {
   sources.set(pbs + "media/Second?format=png&name=orig", png);
   sources.set(movie, mp4);
   sources.set(gif, animation);
+  sources.set(pbs + "media/Right?format=png&name=orig", png);
   const html = [
     '<style>body{margin:20px}article{display:grid;grid-template-columns:240px 240px;gap:4px}div{position:relative}video,img{display:block;object-fit:cover;width:240px;height:168px;border-radius:12px}aside{position:absolute;inset:0}</style>',
     '<article>',
@@ -96,13 +136,18 @@ try {
     '<a href="/a/status/1/photo/6"><img src="' + pbs + 'media/Second?format=webp&name=small"></a>',
     '<div role="group" aria-label="视频"><video poster="' + pbs + 'amplify_video_thumb/42/img/clip?format=webp&name=medium"></video><aside></aside></div>',
     '<div data-testid="videoPlayer"><video poster="' + pbs + 'tweet_video_thumb/animation.jpg"></video></div>',
-    '</article><script>',
+    '</article>',
+    '<style>body{min-height:1100px}#clip{position:absolute;left:453px;top:380px;width:598px;overflow:clip}#rail{display:flex;overflow:auto hidden;gap:4px;padding:0 64px;scrollbar-width:none}#rail a{flex:none;overflow:hidden;border:1px solid silver;border-radius:12px}#rail img{width:412px;height:350px}</style>',
+    '<div id="clip"><div id="rail">',
+    '<a href="/a/status/2/photo/1"><img src="' + pbs + 'media/Left?format=jpg&name=small"></a>',
+    '<a href="/a/status/2/photo/2"><img src="' + pbs + 'media/Right?format=png&name=small"></a>',
+    '</div></div><script>',
     'fetch("/i/api/graphql/demo/HomeTimeline").then(r=>r.json()).then(()=>document.body.dataset.ready="true");',
     'const xhr=new XMLHttpRequest();xhr.open("GET","/i/api/graphql/demo/TweetDetail");xhr.send();',
     '</script>'
   ].join("");
   context = await chromium.launchPersistentContext(profile, {
-    channel: "chromium", headless: true, env: { ...process.env, XMC_TEST_DIR: cache },
+    channel: "chromium", headless: true, viewport: { width: 1440, height: 820 }, env: { ...process.env, XMC_TEST_DIR: cache },
     args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension]
   });
   const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker", { timeout: 8000 });
@@ -140,11 +185,13 @@ try {
   await page.waitForURL("https://x.com/a/status/1/photo/1", { timeout: 3000 });
   await page.goBack();
   await page.waitForSelector("body[data-ready=true]");
+  await carousel(page);
+  assert.deepEqual(readFileSync(await copied("X-Right.png")), png);
   await page.mouse.move(350, 100);
   await page.waitForSelector("x-media-copy", { state: "attached", timeout: 3000 });
-  await page.mouse.move(455, 46);
+  await page.mouse.move(478, 46);
   if (process.env.XMC_SCREENSHOT) await page.screenshot({ path: process.env.XMC_SCREENSHOT });
-  await page.mouse.click(455, 46);
+  await page.mouse.click(478, 46);
   assert.deepEqual(readFileSync(await copied("X-Second.png")), png);
   assert.equal(page.url(), "https://x.com/home");
   await page.locator("img").first().click({ modifiers: ["Alt"] });
@@ -159,9 +206,10 @@ try {
   assert.equal(Number(frames.toString().trim()), 32);
   assert.deepEqual(errors, []);
   assert.deepEqual(requests.filter(url => sources.has(url)), [
-    pbs + "media/Second?format=png&name=orig", pbs + "media/First?format=jpg&name=orig", movie, gif
+    pbs + "media/Right?format=png&name=orig", pbs + "media/Second?format=png&name=orig",
+    pbs + "media/First?format=jpg&name=orig", movie, gif
   ]);
-  console.log("通过：MV3 加载、悬浮按钮、多图、⌥ 点击、XHR 和 fetch、原文件逐字节对比、跨块传输、循环 GIF（32 帧）、macOS 文件剪贴板。");
+  console.log("通过 MV3 加载、悬浮按钮、轮播裁切、横滑、容器缩放、纵向滚动、⌥ 点击、XHR 和 fetch、原文件逐字节对比、跨块传输、循环 GIF（32 帧）和 macOS 文件剪贴板验证。");
 } finally {
   await context?.close();
   rmSync(dir, { recursive: true, force: true });

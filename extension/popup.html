@@ -4,31 +4,46 @@
   <meta charset="utf-8">
   <title>X 媒体复制</title>
   <style>
-    :root { color-scheme: light dark; font: 14px -apple-system, BlinkMacSystemFont, sans-serif; }
-    body { margin: 0; width: 264px; padding: 18px; }
-    header, div, output { display: flex; align-items: center; gap: 8px; }
-    h1 { margin: 0; font-size: 16px; }
-    output { font-size: 12px; margin-left: auto; gap: 5px; }
-    output::before { content: ""; border-radius: 100%; width: 7px; height: 7px; background: #adbac4; }
-    output.ok::before { background: #06b77d; }
-    output.error::before { background: #eb6046; }
-    p { line-height: 1.6; margin: 14px 0; color: light-dark(#455563, #c4d0da); }
-    section { border-top: 1px solid #899ba540; padding-top: 12px; }
-    div { gap: 4px; }
-    div + div { margin-top: 10px; }
-    kbd { border: 1px solid #899ba555; border-radius: 5px; padding: 2px 6px; font: 500 13px system-ui; }
-    kbd:first-of-type { margin-left: auto; }
+    :root {
+      color-scheme: light dark;
+      font: 13px/1.45 -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      background: light-dark(#fff, #1b1d20);
+      color: light-dark(#14181d, #f1f3f5);
+    }
+    body { width: 252px; margin: 0; padding: 18px; }
+    header, output, div { display: flex; align-items: center; }
+    header { gap: 10px; }
+    h1 { font-size: 15px; font-weight: 650; margin: 0; }
+    output { font-size: 12px; margin-left: auto; gap: 6px; color: light-dark(#56606a, #c0c8d1); }
+    output::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #99a4af; }
+    output.ok::before { background: #12b582; box-shadow: 0 0 0 3px #12b5821c; }
+    output.error::before { background: #ef674d; box-shadow: 0 0 0 3px #ef674d1c; }
+    p { font-size: 13px; margin: 13px 0 16px; text-wrap: pretty; color: light-dark(#56606a, #c0c8d1); }
+    section { display: grid; gap: 12px; border-top: 1px solid #87939f35; padding-top: 15px; }
+    div { gap: 5px; font-weight: 500; }
+    kbd {
+      min-width: 24px;
+      padding: 3px 6px;
+      border-radius: 6px;
+      box-sizing: border-box;
+      background: light-dark(#f6f7f8, #2c3035);
+      box-shadow: inset 0 0 0 1px #8895a124, 0 1px 0 #8895a140;
+      text-align: center;
+      font: 500 12px/18px system-ui;
+    }
+    kbd:first-of-type { margin-left: auto; font-size: 14px; }
   </style>
 </head>
 <body>
   <header>
-    <img src="icons/48.png" width="26" height="26" alt="">
+    <img src="icons/128.png" width="32" height="32" alt="">
     <h1>X 媒体复制</h1>
     <output>检查助手</output>
   </header>
-  <p>鼠标移到推文的图片、GIF 或视频上，点击右上角的复制按钮。</p>
+  <p>移到图片或视频上，点右上角的复制图标。</p>
   <section>
-    <div>快速复制<kbd>⌥</kbd><kbd>单击媒体</kbd></div>
+    <div>快速复制<kbd>⌥</kbd><kbd>单击</kbd></div>
     <div>粘贴文件<kbd>⌘</kbd><kbd>V</kbd></div>
   </section>
   <script src="popup.js"></script>
