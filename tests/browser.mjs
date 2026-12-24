@@ -1,0 +1,168 @@
+import { chromium } from "playwright";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
+
+const dir = mkdtempSync(join(tmpdir(), "xmc-"));
+const cache = join(dir, "clipboard");
+const extension = resolve("extension");
+const profile = join(dir, "profile");
+const host = join(profile, "NativeMessagingHosts");
+const id = "fmofbpelabmkegjgoljnhmdnddapmcgm";
+const helper = join(dir, "clipboard-test");
+const cdn = "https://video.twimg.com/";
+const pbs = "https://pbs.twimg.com/";
+const poster = pbs + "amplify_video_thumb/42/img/clip.jpg";
+const movie = cdn + "amplify_video/42/vid/avc1/1280x720/sample.mp4?tag=12";
+const gif = cdn + "tweet_video/animation.mp4";
+const sources = new Map();
+const requests = [];
+const errors = [];
+let context;
+
+function fixture(file, spec, ...args) {
+  const path = join(dir, file);
+  execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", spec, "-an", ...args, path]);
+  return readFileSync(path);
+}
+
+function result(file) {
+  for (const name of readdirSync(cache)) {
+    const path = join(cache, name, file);
+    if (existsSync(path)) return path;
+  }
+}
+
+async function copied(file) {
+  for (let n = 0; n < 100; n++) {
+    if (result(file)) {
+      await wait(200);
+      if (result(file)) return result(file);
+    }
+    await wait(80);
+  }
+  assert.fail("没有生成 " + file + "，已请求 " + requests.join(", ") + "，错误 " + errors.join(", "));
+}
+
+function checkRejection(messages) {
+  const input = Buffer.concat(messages.flatMap(message => {
+    const data = Buffer.from(JSON.stringify(message));
+    const header = Buffer.alloc(4);
+    header.writeUInt32LE(data.length);
+    return [header, data];
+  }));
+  let bytes = execFileSync(helper, { input, env: { ...process.env, XMC_TEST_DIR: cache } });
+  const replies = [];
+  while (bytes.length) {
+    const end = bytes.readUInt32LE() + 4;
+    replies.push(JSON.parse(bytes.subarray(4, end)));
+    bytes = bytes.subarray(end);
+  }
+  assert.equal(replies.at(-1)?.ok, false);
+  assert.deepEqual(readdirSync(cache), []);
+}
+
+try {
+  mkdirSync(cache);
+  mkdirSync(host, { recursive: true });
+  execFileSync("swiftc", ["-parse-as-library", "-D", "TESTING", "native/Clipboard.swift", "-o", helper]);
+  checkRejection([{ action: "begin", kind: "photo", id: "../invalid" }]);
+  const begin = { action: "begin", kind: "photo", id: "invalid" };
+  const invalid = Buffer.from("<html>login</html>");
+  const chunk = { action: "chunk", data: invalid.toString("base64") };
+  checkRejection([begin, chunk, { action: "finish", size: invalid.length }]);
+  checkRejection([begin, chunk, { action: "finish", size: invalid.length + 1 }]);
+  checkRejection([{ ...begin, kind: "video" }, chunk, { action: "finish", size: invalid.length }]);
+  writeFileSync(join(host, "local.x_media_copy.json"), JSON.stringify({
+    name: "local.x_media_copy", description: "Test", path: helper, type: "stdio",
+    allowed_origins: ["chrome-extension://" + id + "/"]
+  }));
+  const png = fixture("sample.png", "color=c=teal:s=400x300", "-frames:v", "1");
+  const jpg = fixture("sample.jpg", "color=c=coral:s=400x300", "-frames:v", "1");
+  const mp4 = fixture("movie.mp4", "testsrc2=size=1280x720:rate=24:duration=3", "-c:v", "libx264", "-crf", "17");
+  const animation = fixture("loop.mp4", "testsrc2=size=320x180:rate=20:duration=1.6", "-c:v", "libx264");
+  assert.ok(mp4.length > 2 * 384 * 1024);
+  sources.set(pbs + "media/First?format=jpg&name=orig", jpg);
+  sources.set(pbs + "media/Second?format=png&name=orig", png);
+  sources.set(movie, mp4);
+  sources.set(gif, animation);
+  const html = [
+    '<style>body{margin:20px}article{display:grid;grid-template-columns:240px 240px;gap:4px}div{position:relative}video,img{display:block;object-fit:cover;width:240px;height:168px;border-radius:12px}aside{position:absolute;inset:0}</style>',
+    '<article>',
+    '<a data-testid="tweetPhoto" href="/a/status/1/photo/1"><img src="' + pbs + 'media/First?format=jpg&name=small"></a>',
+    '<a href="/a/status/1/photo/6"><img src="' + pbs + 'media/Second?format=webp&name=small"></a>',
+    '<div role="group" aria-label="视频"><video poster="' + pbs + 'amplify_video_thumb/42/img/clip?format=webp&name=medium"></video><aside></aside></div>',
+    '<div data-testid="videoPlayer"><video poster="' + pbs + 'tweet_video_thumb/animation.jpg"></video></div>',
+    '</article><script>',
+    'fetch("/i/api/graphql/demo/HomeTimeline").then(r=>r.json()).then(()=>document.body.dataset.ready="true");',
+    'const xhr=new XMLHttpRequest();xhr.open("GET","/i/api/graphql/demo/TweetDetail");xhr.send();',
+    '</script>'
+  ].join("");
+  context = await chromium.launchPersistentContext(profile, {
+    channel: "chromium", headless: true, env: { ...process.env, XMC_TEST_DIR: cache },
+    args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension]
+  });
+  const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker", { timeout: 8000 });
+  assert.equal(worker.url(), "chrome-extension://" + id + "/background.js");
+  await context.route(/^https?:/, route => {
+    const url = route.request().url();
+    if (url === "https://x.com/home") return route.fulfill({ contentType: "text/html", body: html });
+    if (url === "https://x.com/a/status/1/photo/1") return route.fulfill({ contentType: "text/html", body: "Photo 1" });
+    if (url.endsWith("HomeTimeline")) return route.fulfill({ json: { data: { media: [
+      { type: "photo", media_url_https: pbs + "media/Second.png" }
+    ] } } });
+    if (url.endsWith("TweetDetail")) return route.fulfill({ json: { data: { media: [
+      { type: "video", media_url_https: poster, video_info: { variants: [
+        { bitrate: 300, url: movie.replace("sample", "small") },
+        { bitrate: 2500, url: movie }, { url: movie.replace("mp4", "m3u8") }
+      ] } }
+    ] } } });
+    if (route.request().resourceType() === "image") return route.fulfill({ contentType: "image/jpeg", body: jpg });
+    requests.push(url);
+    if (!sources.has(url)) return route.fulfill({ status: 404 });
+    const body = sources.get(url);
+    return route.fulfill({ contentType: url.startsWith(cdn) ? "video/mp4" : "image/png", body });
+  });
+  const page = context.pages()[0];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.goto("chrome-extension://" + id + "/popup.html");
+  await page.getByText("已就绪").waitFor({ timeout: 4000 }).catch(async error => {
+    console.error(await page.locator("body").innerText(), errors);
+    throw error;
+  });
+  await page.goto("https://x.com/home");
+  await page.waitForSelector("body[data-ready=true]");
+  assert.equal(requests.filter(url => sources.has(url)).length, 0);
+  await page.locator("img").first().click();
+  await page.waitForURL("https://x.com/a/status/1/photo/1", { timeout: 3000 });
+  await page.goBack();
+  await page.waitForSelector("body[data-ready=true]");
+  await page.mouse.move(350, 100);
+  await page.waitForSelector("x-media-copy", { state: "attached", timeout: 3000 });
+  await page.mouse.move(455, 46);
+  if (process.env.XMC_SCREENSHOT) await page.screenshot({ path: process.env.XMC_SCREENSHOT });
+  await page.mouse.click(455, 46);
+  assert.deepEqual(readFileSync(await copied("X-Second.png")), png);
+  assert.equal(page.url(), "https://x.com/home");
+  await page.locator("img").first().click({ modifiers: ["Alt"] });
+  assert.deepEqual(readFileSync(await copied("X-First.jpg")), jpg);
+  await page.locator("aside").click({ modifiers: ["Alt"] });
+  assert.deepEqual(readFileSync(await copied("X-42.mp4")), mp4);
+  await page.locator("video").last().click({ modifiers: ["Alt"] });
+  const output = await copied("X-animation.gif");
+  const data = readFileSync(output);
+  assert.ok(data.includes(Buffer.from("NETSCAPE2.0")));
+  const frames = execFileSync("ffprobe", ["-v", "error", "-count_frames", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", output]);
+  assert.equal(Number(frames.toString().trim()), 32);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(requests.filter(url => sources.has(url)), [
+    pbs + "media/Second?format=png&name=orig", pbs + "media/First?format=jpg&name=orig", movie, gif
+  ]);
+  console.log("通过：MV3 加载、悬浮按钮、多图、⌥ 点击、XHR 和 fetch、原文件逐字节对比、跨块传输、循环 GIF（32 帧）、macOS 文件剪贴板。");
+} finally {
+  await context?.close();
+  rmSync(dir, { recursive: true, force: true });
+}

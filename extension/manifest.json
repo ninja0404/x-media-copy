@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "X 媒体复制",
+  "version": "0.1.0",
+  "description": "从 X 推文一键复制原尺寸图片、GIF 动图和 MP4 视频，直接粘贴到 Mac 应用。",
+  "minimum_chrome_version": "140",
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "action": { "default_popup": "popup.html" },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApZXp9aigXKqiYVF4uXvqImoLZp1DASfEmzw/Y8NqANR9Qe+2hHh5vK42XnhTsVm7iPctw59hK3qMnbXBlyT8dit/g9Gn5XySd/2AAsqNc3t23UKbYnkzP0z1A3Kj5SGW6+sPSOEE/3zvyFCdu431E8Sh4dgyp+gKUO9zJ3jRmMjK8n+TV28QWVWWNXGch9Wgv8gcF+cmf0ehNwkJBWXLxeR9QjVD/PQ2M3Cc52lchLjzQvMXjeXg9h0KSyY20/axUTZUftPRzg3+WtD21LPX9to82l803ELuXqZwHBsRzG0nlRwDiSb8YoLXkFVYSagz0lvsaaeKdl7QlvgvxC7IjwIDAQAB",
+  "permissions": ["nativeMessaging"],
+  "host_permissions": ["https://pbs.twimg.com/*", "https://video.twimg.com/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://x.com/*", "https://twitter.com/*"],
+      "exclude_matches": ["https://*/messages*", "https://*/i/chat*"],
+      "js": ["media.js", "content.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://x.com/*", "https://twitter.com/*"],
+      "exclude_matches": ["https://*/messages*", "https://*/i/chat*"],
+      "js": ["observe.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    }
+  ]
+}

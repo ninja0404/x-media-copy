@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>X 媒体复制</title>
+  <style>
+    :root { color-scheme: light dark; font: 14px -apple-system, BlinkMacSystemFont, sans-serif; }
+    body { margin: 0; width: 264px; padding: 18px; }
+    header, div, output { display: flex; align-items: center; gap: 8px; }
+    h1 { margin: 0; font-size: 16px; }
+    output { font-size: 12px; margin-left: auto; gap: 5px; }
+    output::before { content: ""; border-radius: 100%; width: 7px; height: 7px; background: #adbac4; }
+    output.ok::before { background: #06b77d; }
+    output.error::before { background: #eb6046; }
+    p { line-height: 1.6; margin: 14px 0; color: light-dark(#455563, #c4d0da); }
+    section { border-top: 1px solid #899ba540; padding-top: 12px; }
+    div { gap: 4px; }
+    div + div { margin-top: 10px; }
+    kbd { border: 1px solid #899ba555; border-radius: 5px; padding: 2px 6px; font: 500 13px system-ui; }
+    kbd:first-of-type { margin-left: auto; }
+  </style>
+</head>
+<body>
+  <header>
+    <img src="icons/48.png" width="26" height="26" alt="">
+    <h1>X 媒体复制</h1>
+    <output>检查助手</output>
+  </header>
+  <p>鼠标移到推文的图片、GIF 或视频上，点击右上角的复制按钮。</p>
+  <section>
+    <div>快速复制<kbd>⌥</kbd><kbd>单击媒体</kbd></div>
+    <div>粘贴文件<kbd>⌘</kbd><kbd>V</kbd></div>
+  </section>
+  <script src="popup.js"></script>
+</body>
+</html>

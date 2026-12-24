@@ -1,0 +1,7 @@
+.DS_Store
+.qa/
+.build/
+node_modules/
+*.pem
+*.crx
+*.zip
