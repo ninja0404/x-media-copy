@@ -39,6 +39,46 @@ function websiteCard(encoded) {
   ] } } };
 }
 
+function streamFixture() {
+  const root = cdn + "amplify_video/910/";
+  const master = root + "pl/ad.m3u8?tag=29";
+  const parts = new Map();
+  function split(type, codec, format, source, encoder) {
+    const path = join(dir, type + ".mp4");
+    execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", source, "-t", "6", "-c", encoder,
+      "-movflags", "empty_moov+default_base_moof", "-frag_duration", "3000000", path]);
+    const data = readFileSync(path);
+    const first = data.indexOf("moof") - 4;
+    const second = data.indexOf("moof", first + 8) - 4;
+    assert.ok(first > 0 && second > first);
+    const mdhd = data.indexOf("mdhd");
+    assert.ok(mdhd > 0 && data[mdhd + 4] === 0);
+    data.writeUInt32BE(6 * data.readUInt32BE(mdhd + 16), mdhd + 20);
+    const prefix = root + type + "/" + codec + "/";
+    const init = prefix + "0/0/" + format + "/init.mp4";
+    const one = prefix + "0/3000/" + format + "/first.m4s";
+    const two = prefix + "3000/6000/" + format + "/second.m4s";
+    const playlist = root + "pl/" + codec + "/" + format + "/playlist.m3u8";
+    parts.set(playlist, ["#EXTM3U", "#EXT-X-PLAYLIST-TYPE:VOD", '#EXT-X-MAP:URI="' + init + '"',
+      "#EXTINF:3,", one, "#EXTINF:3,", two, "#EXT-X-ENDLIST"].join("\n"));
+    parts.set(init, data.subarray(0, first));
+    parts.set(one, data.subarray(first, second));
+    parts.set(two, data.subarray(second));
+    return playlist;
+  }
+  const video = split("vid", "avc1", "480x270", "testsrc2=size=480x270:rate=24", "libx264");
+  const audio = split("aud", "mp4a", "128000", "anullsrc=r=48000:cl=stereo", "aac");
+  parts.set(master, ["#EXTM3U", '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="sound",URI="' + audio + '"',
+    '#EXT-X-STREAM-INF:BANDWIDTH=1000000,CODECS="mp4a.40.2,avc1.4d4015",AUDIO="sound"', video].join("\n"));
+  return { master, parts };
+}
+
+function packetHashes(file, stream) {
+  const data = execFileSync("ffprobe", ["-v", "error", "-select_streams", stream, "-show_packets",
+    "-show_data_hash", "sha256", "-show_entries", "packet=data_hash", "-of", "json", file]);
+  return JSON.parse(data).packets.map(packet => packet.data_hash);
+}
+
 function result(file) {
   for (const name of readdirSync(cache)) {
     const path = join(cache, name, file);
@@ -183,6 +223,7 @@ try {
   }));
   const png = fixture("sample.png", "color=c=teal:s=400x300", "-frames:v", "1");
   const jpg = fixture("sample.jpg", "color=c=coral:s=400x300", "-frames:v", "1");
+  const stream = streamFixture();
   const mp4 = fixture("movie.mp4", "testsrc2=size=1280x720:rate=24:duration=3", "-c:v", "libx264", "-crf", "17");
   const animations = [
     { name: "animation", width: 320, height: 180, rate: 20, frames: 32, duration: 1.6 },
@@ -234,6 +275,15 @@ try {
   assert.equal(worker.url(), "chrome-extension://" + id + "/background.js");
   await context.route(/^https?:/, route => {
     const url = route.request().url();
+    if (url === "https://x.com/a/status/9") return route.fulfill({ contentType: "text/html", body: [
+      '<article><div data-testid="videoPlayer"><video width="480" height="270" preload="none" src="blob:https://x.com/demo"',
+      ' poster="' + pbs + 'amplify_video_thumb/910/img/ad.jpg"></video></div></article>',
+      '<script>fetch("' + stream.master + '",{mode:"no-cors"}).then(()=>document.body.dataset.ready="true")</script>'
+    ].join("") });
+    if (stream.parts.has(url)) {
+      const body = stream.parts.get(url);
+      return route.fulfill({ body, contentType: typeof body === "string" ? "application/vnd.apple.mpegurl" : "video/mp4" });
+    }
     if (url === "https://x.com/home") return route.fulfill({ contentType: "text/html", body: html });
     if (url === "https://x.com/a/status/1/photo/1") return route.fulfill({ contentType: "text/html", body: "Photo 1" });
     if (url.endsWith("HomeTimeline")) return route.fulfill({ json: { data: { media: [
@@ -266,6 +316,7 @@ try {
   page.on("pageerror", error => errors.push(error.message));
   await checkToast(page);
   await page.goto("chrome-extension://" + id + "/popup.html");
+  assert.equal(await page.locator("small").textContent(), "v" + JSON.parse(readFileSync("package.json")).version);
   await page.getByText("已就绪").waitFor({ timeout: 4000 }).catch(async error => {
     console.error(await page.locator("body").innerText(), errors);
     throw error;
@@ -318,12 +369,29 @@ try {
   await page.mouse.click(box.right - 26, box.top + 26);
   assert.deepEqual(readFileSync(await copied("X-" + cardId + ".mp4")), cardVideo);
   assert.equal(page.url(), "https://x.com/home");
+  await page.goto("https://x.com/a/status/9");
+  await page.waitForSelector("body[data-ready=true]");
+  await page.locator("video").click({ modifiers: ["Alt"] });
+  const merged = await copied("X-910.mp4");
+  const frames = packetHashes(join(dir, "vid.mp4"), "v");
+  assert.ok(frames.length === 144 && frames.every(Boolean));
+  assert.deepEqual(packetHashes(merged, "v"), frames, "合成后必须保留所有视频帧");
+  const audio = packetHashes(join(dir, "aud.mp4"), "a");
+  const sound = packetHashes(merged, "a");
+  // AVFoundation may trim AAC encoder priming when exporting the track.
+  assert.ok(sound.length >= audio.length - 3 && sound.length > 275);
+  assert.deepEqual(sound, audio.slice(0, sound.length));
+  const { streams } = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_entries",
+    "stream=codec_name,duration", "-of", "json", merged]));
+  assert.ok(streams.some(s => s.codec_name === "aac" && Math.abs(s.duration - 6) < 0.05));
+  assert.ok(streams.some(s => s.codec_name === "h264" && Math.abs(s.duration - 6) < 0.1));
+  assert.deepEqual(readdirSync(join(merged, "..")), ["X-910.mp4"]);
   assert.deepEqual(errors, []);
   assert.deepEqual(requests.filter(url => sources.has(url)), [
     pbs + "media/Right?format=png&name=orig", pbs + "media/Second?format=png&name=orig",
     pbs + "media/First?format=jpg&name=orig", movie, ...animations.map(({ name }) => gifURL(name)), originalGif, cardMovie
   ]);
-  console.log("通过 MV3 加载、深色浮条、轮播裁切、滚动与缩放、⌥ 点击、XHR 和 fetch、普通视频与评论区卡片、原文件逐字节对比、跨块传输、原生与转换 GIF（含变帧率及两帧动图）和 macOS 文件剪贴板验证。");
+  console.log("通过 MV3 加载、深色浮条、轮播裁切、滚动与缩放、⌥ 点击、XHR 和 fetch、评论区卡片、原文件逐字节对比、跨块传输、HLS 音画合成与逐帧校验、原生与转换 GIF 和 macOS 文件剪贴板验证。");
 } finally {
   await context?.close();
   rmSync(dir, { recursive: true, force: true });

@@ -15,6 +15,7 @@
     header, output, div { display: flex; align-items: center; }
     header { gap: 10px; }
     h1 { font-size: 15px; font-weight: 650; margin: 0; }
+    small { font-size: 11px; color: light-dark(#56606a, #c0c8d1); }
     output { font-size: 12px; margin-left: auto; gap: 6px; color: light-dark(#56606a, #c0c8d1); }
     output::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #99a4af; }
     output.ok::before { background: #12b582; box-shadow: 0 0 0 3px #12b5821c; }
@@ -39,6 +40,7 @@
   <header>
     <img src="icons/128.png" width="32" height="32" alt="">
     <h1>X 媒体复制</h1>
+    <small></small>
     <output>检查助手</output>
   </header>
   <p>移到图片或视频上，点右上角的复制图标。</p>

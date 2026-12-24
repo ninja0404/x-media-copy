@@ -14,6 +14,8 @@ struct Message: Decodable {
     let id: String?
     let data: String?
     let size: Int?
+    let audio: Bool?
+    let duration: Double?
 }
 
 let files = FileManager.default
@@ -44,7 +46,7 @@ func reply(_ fields: [String: Any]) throws {
     try FileHandle.standardOutput.write(contentsOf: packet)
 }
 
-func receiveFile(_ url: URL) throws {
+func receiveFile(_ url: URL, end: String = "finish", remaining: Int = limit) throws -> Int {
     guard files.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
         throw CopyError("无法创建缓存文件")
     }
@@ -53,15 +55,15 @@ func receiveFile(_ url: URL) throws {
     while true {
         try reply(["ok": true])
         let message = try receive()
-        if message.action == "finish" {
+        if message.action == end {
             try output.close()
             guard count > 0, count == message.size else { throw CopyError("文件不完整") }
-            return
+            return count
         }
         guard message.action == "chunk", let encoded = message.data,
               let data = Data(base64Encoded: encoded), !data.isEmpty else { throw CopyError("媒体数据异常") }
         count += data.count
-        guard count <= limit else { throw CopyError("文件超过 512 MB") }
+        guard count <= remaining else { throw CopyError("文件超过 512 MB") }
         try output.write(contentsOf: data)
     }
 }
@@ -94,6 +96,44 @@ func validateMovie(_ asset: AVURLAsset) async throws -> (AVAssetTrack, CMTime) {
         throw CopyError("视频不完整或没有画面")
     }
     return (track, duration)
+}
+
+func assembleVideo(_ video: AVAssetTrack, audio: URL?, duration: Double, output: URL) async throws {
+    let composition = AVMutableComposition()
+    func insert(_ source: AVAssetTrack, type: AVMediaType) async throws {
+        let range = try await source.load(.timeRange)
+        guard range.duration.isNumeric, abs(range.duration.seconds - duration) < 0.5,
+              let track = composition.addMutableTrack(withMediaType: type, preferredTrackID: kCMPersistentTrackID_Invalid)
+        else { throw CopyError("视频分片时长不完整") }
+        try track.insertTimeRange(range, of: source, at: .zero)
+        if type == .video { track.preferredTransform = try await source.load(.preferredTransform) }
+    }
+    try await insert(video, type: .video)
+    if let audio {
+        let audioAsset = AVURLAsset(url: audio)
+        defer { withExtendedLifetime(audioAsset) {} }
+        guard let track = try await audioAsset.loadTracks(withMediaType: .audio).first
+        else { throw CopyError("未收到完整音轨") }
+        try await insert(track, type: .audio)
+    }
+    guard let session = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough)
+    else { throw CopyError("无法合成 MP4") }
+    if #available(macOS 15, *) {
+        try await session.export(to: output, as: .mp4)
+    } else {
+        session.outputURL = output
+        session.outputFileType = .mp4
+        await session.export()
+        guard session.status == .completed else { throw CopyError("无法合成 MP4") }
+    }
+    let exported = AVURLAsset(url: output)
+    let (_, length) = try await validateMovie(exported)
+    guard abs(length.seconds - duration) < 0.5 else { throw CopyError("合成视频时长异常") }
+    if audio != nil {
+        guard let sound = try await exported.loadTracks(withMediaType: .audio).first,
+              abs(try await sound.load(.timeRange).duration.seconds - duration) < 0.5
+        else { throw CopyError("合成视频缺少完整音轨") }
+    }
 }
 
 struct GIFFrame {
@@ -191,10 +231,10 @@ struct Clipboard {
     @MainActor static func copy() async throws {
         let request = try receive()
         if request.action == "ping" {
-            try reply(["ok": true])
+            try reply(["ok": true, "hls": true])
             return
         }
-        guard request.action == "begin", let kind = request.kind, ["photo", "gif", "video"].contains(kind),
+        guard request.action == "begin", let kind = request.kind, ["photo", "gif", "video", "hls"].contains(kind),
               let id = request.id, id.range(of: #"\A[a-zA-Z0-9_-]{1,96}\z"#, options: .regularExpression) != nil
         else { throw CopyError("无效的媒体标识") }
 
@@ -215,7 +255,9 @@ struct Clipboard {
             if !keep { try? files.removeItem(at: folder) }
         }
         let input = folder.appendingPathComponent(kind == "photo" ? "input" : "input.mp4")
-        try receiveFile(input)
+        let audio = kind == "hls" && request.audio == true ? folder.appendingPathComponent("audio.mp4") : nil
+        let bytes = try receiveFile(input, end: audio == nil ? "finish" : "audio")
+        if let audio { _ = try receiveFile(audio, remaining: limit - bytes) }
         let base = folder.appendingPathComponent("X-" + id)
         let file: URL
         if kind == "photo" {
@@ -223,11 +265,18 @@ struct Clipboard {
             try files.moveItem(at: input, to: file)
         } else {
             let asset = AVURLAsset(url: input)
+            defer { withExtendedLifetime(asset) {} }
             let (track, duration) = try await validateMovie(asset)
             if kind == "gif" {
                 file = base.appendingPathExtension("gif")
                 try await makeGIF(asset, track: track, duration: duration, output: file)
                 try files.removeItem(at: input)
+            } else if kind == "hls" {
+                guard let expected = request.duration, expected > 0 else { throw CopyError("未收到视频时长") }
+                file = base.appendingPathExtension("mp4")
+                try await assembleVideo(track, audio: audio, duration: expected, output: file)
+                try files.removeItem(at: input)
+                if let audio { try files.removeItem(at: audio) }
             } else {
                 file = base.appendingPathExtension("mp4")
                 try files.moveItem(at: input, to: file)

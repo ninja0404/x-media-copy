@@ -9,10 +9,23 @@
   let clips = [];
   let point;
   let scheduled = false;
+  let onMedia;
 
   document.addEventListener("xmc:media", event => {
-    if (!disabled()) index.add(event.detail);
+    if (disabled()) return;
+    index.add(event.detail);
+    onMedia?.();
   });
+
+  new PerformanceObserver(list => {
+    if (disabled()) return;
+    for (const { name } of list.getEntries()) {
+      if (name.startsWith("https://video.twimg.com/") && name.includes(".m3u8")) {
+        index.addStream(name);
+        onMedia?.();
+      }
+    }
+  }).observe({ type: "resource", buffered: true });
 
   function inspect(element) {
     const box = element.closest(group);
@@ -29,7 +42,7 @@
     if (rect.width < 54 || rect.height < 48) return;
     const link = node.closest("a[href*='/status/']")?.href || location.href;
     const media = index.find({ poster, src, link, isVideo: Boolean(video) });
-    return { node, rect, media, kind: media?.kind || (video ? "video" : info.kind) };
+    return { node, rect, media, key: info?.key, kind: media?.kind || (video ? "video" : info.kind) };
   }
 
   function atPoint(x, y) {
@@ -96,14 +109,27 @@
     });
   }
 
-  function copy(item) {
+  async function copy(item) {
     if (!item || button.disabled || disabled()) return;
-    const current = item.node.isConnected && inspect(item.node);
-    if (!current || (item.media && current.media?.url !== item.media.url)) {
+    let current = item.node.isConnected && inspect(item.node);
+    if (current && current.key === item.key && current.kind === "video" && !current.media && item.key) {
+      notify(current, "busy", "正在读取视频");
+      await new Promise(resolve => {
+        const timer = setTimeout(resolve, 2500);
+        onMedia = () => {
+          if (!inspect(item.node)?.media) return;
+          clearTimeout(timer);
+          resolve();
+        };
+      });
+      onMedia = undefined;
+      current = item.node.isConnected && inspect(item.node);
+    }
+    if (!current || disabled() || item.key !== current.key || (item.media && current.media?.url !== item.media.url)) {
       return notify(null, "error", "媒体已切换，请重新选择");
     }
     const media = current.media;
-    if (!media) return notify(null, "error", "未找到可复制的完整 MP4");
+    if (!media) return notify(null, "error", "暂未获取视频地址，请播放后再试");
     const pending = "正在复制" + names[media.kind];
     notify(current, "busy", pending);
     let port;
@@ -117,6 +143,7 @@
         if (result.error) return done("error", result.error);
         if (result.ok) return done("ok", "已复制 " + result.format, size(result.size));
         if (result.converting) return notify(current, "busy", "正在生成 GIF");
+        if (result.muxing) return notify(current, "busy", "正在合成 MP4");
         const amount = result.total ? Math.floor(result.received / result.total * 100) + "%" : size(result.received);
         notify(current, "busy", pending, amount);
       });

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "X 媒体复制",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "从 X 推文一键复制原尺寸图片、GIF 动图和 MP4 视频，直接粘贴到 Mac 应用。",
   "minimum_chrome_version": "140",
   "icons": {

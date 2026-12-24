@@ -23,7 +23,7 @@ try {
   const manifest = JSON.parse(readFileSync(join(app, "extension/manifest.json")));
   assert.equal(manifest.version, version);
   for (const file of [...manifest.content_scripts.flatMap(script => script.js), manifest.background.service_worker,
-    manifest.action.default_popup, "popup.js", ...Object.values(manifest.icons)]) {
+    "hls.js", manifest.action.default_popup, "popup.js", ...Object.values(manifest.icons)]) {
     assert.deepEqual(readFileSync(join(app, "extension", file)), readFileSync(join("extension", file)));
   }
 
@@ -47,7 +47,7 @@ try {
   header.writeUInt32LE(ping.length);
   const reply = execFileSync(host.path, [], { env, input: Buffer.concat([header, ping]) });
   assert.equal(reply.readUInt32LE(), reply.length - 4);
-  assert.equal(JSON.parse(reply.subarray(4)).ok, true);
+  assert.deepEqual(JSON.parse(reply.subarray(4)), { ok: true, hls: true });
   console.log("通过当前用户安装范围、扩展文件、重复注册、双架构、系统依赖和助手握手验证。");
 } finally {
   rmSync(tmp, { recursive: true, force: true });

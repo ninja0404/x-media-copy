@@ -34,12 +34,18 @@ globalThis.XMedia = (() => {
     return { kind: "photo", id: item.id, url: "https://pbs.twimg.com/media/" + item.id + "?format=" + format + "&name=orig" };
   }
 
+  function playlist(value) {
+    const url = cdn(value, "video");
+    const match = url?.pathname.match(/^\/(?:ext_tw|amplify)_video\/(\d+)\/(?:pu\/)?pl\/[\w-]+\.m3u8$/);
+    if (match && !url.hash) return { kind: "video", id: match[1], url: url.href, hls: true };
+  }
+
   function validate(input) {
     if (!input) return;
     const item = preview(input.url);
-    const result = item?.kind === "photo" ? photo(item) : movie(input.url);
+    const result = item?.kind === "photo" ? photo(item) : movie(input.url) ?? playlist(input.url);
     if (!result || result.url !== input.url) return;
-    if (input.kind === result.kind || (input.kind === "gif" && result.kind === "video")) {
+    if (input.kind === result.kind || (input.kind === "gif" && result.kind === "video" && !result.hls)) {
       return { ...result, kind: input.kind };
     }
   }
@@ -59,6 +65,11 @@ globalThis.XMedia = (() => {
       if (this.#items.size > 1600) this.#items.delete(this.#items.keys().next().value);
     }
 
+    addStream(url) {
+      const stream = playlist(url);
+      if (stream) this.#remember("hls:" + stream.id, stream);
+    }
+
     add(record) {
       const item = preview(record?.poster);
       if (!item) return;
@@ -66,6 +77,9 @@ globalThis.XMedia = (() => {
       if (record.type === "photo" && item.kind === "photo") {
         media = photo(item);
       } else if (Array.isArray(record.variants)) {
+        if (record.type === "video") {
+          for (const variant of record.variants) this.addStream(variant?.url);
+        }
         const best = record.variants
           .map(variant => ({ file: movie(variant?.url), rate: Number(variant?.bitrate) || 0 }))
           .filter(({ file }) => file && (item.kind === "photo" || file.id === item.id))
@@ -91,8 +105,9 @@ globalThis.XMedia = (() => {
         if (item.kind === "gif") return movie("https://video.twimg.com/tweet_video/" + item.id + ".mp4");
       }
       const exact = direct ?? this.#items.get(position(link));
-      if (!exact || (expectsMovie && exact.kind === "photo")) return;
-      if (!item || item.kind === "photo" || item.id === exact.id) return exact;
+      if (exact && !(expectsMovie && exact.kind === "photo") &&
+          (!item || item.kind === "photo" || item.id === exact.id)) return exact;
+      if (item?.kind === "video") return this.#items.get("hls:" + item.id);
     }
   }
 

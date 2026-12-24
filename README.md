@@ -7,7 +7,8 @@
 | 推文媒体 | 剪贴板里的文件 |
 | --- | --- |
 | 单图、多图 | 当前选中那一张，向 X 请求原尺寸，保留返回的文件内容 |
-| 普通视频、回复和「了解更多」等网站卡片中的视频 | X 提供的完整 MP4 中码率最高的版本，保留音视频数据 |
+| 普通视频、回复和广告卡片中的视频 | 优先复制最高码率的完整 MP4，保留原文件内容 |
+| 仅识别到 HLS 分片的点播视频 | 从播放清单选取最高码率的 H.264 视频及对应音轨，在本机重新封装成 MP4 |
 | 原生 GIF 图片 | 保留原始文件和动画数据 |
 | X 以 MP4 播放的 GIF | 按实际画面时间在本机生成循环 GIF，高帧率素材按每 50 毫秒选一帧，极短动图保留至少两帧，长边最多 640 像素 |
 
@@ -19,30 +20,30 @@
 
 当前是本地测试包，尚未使用 Developer ID 签名或通过 [Apple 公证](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)，也未上架 Chrome 网上应用店。通过网络接收的安装包可能被 macOS 拦截。请勿关闭系统安全保护。
 
-1. 双击 `X-Media-Copy-0.3.2-macOS.pkg`，按提示为当前用户安装。
+1. 双击 `X-Media-Copy-0.4.0-macOS.pkg`，按提示为当前用户安装。
 2. 在 Chrome 地址栏打开 `chrome://extensions/`，启用开发者模式，点击[加载已解压的扩展程序](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked)。
 3. 在目录选择窗口按 **⌘⇧G**，粘贴 `~/Library/Application Support/X Media Copy/extension`，回车后选择该文件夹。
 4. 刷新 X 页面。点击浏览器工具栏的扩展图标，看到「已就绪」即可使用。
 
-更新时运行新版安装包，然后在扩展管理页点「重新加载」并刷新 X。Chrome 会继续使用首次加载时选择的文件夹。开发者若从源码目录加载，请同步源码后重新加载，无需添加第二份扩展。
+更新时运行新版安装包，然后在扩展管理页点「重新加载」并刷新 X。点击工具栏的扩展图标，核对版本号和助手状态。Chrome 会继续使用首次加载时选择的文件夹。开发者若从源码目录加载，请同步源码后重新加载，无需添加第二份扩展。
 
 ## 支持范围
 
-- 适用于 X 推文中的图片和视频。直播、仅有 HLS 分片的视频和需要额外授权的媒体不在本版范围内。
+- 在评论区和广告卡片里，部分视频需要先播放几秒才能获取清单。仅支持 X 媒体域名下有完整清单的未加密 fMP4 点播分片，支持 H.264 和单独的 AAC 音轨。直播、加密内容、第三方播放器和需要额外授权的媒体不在本版范围内。
 - 单次下载上限为 512 MiB，下载超时为 5 分钟。普通 MP4 没有时长限制。转为 GIF 的视频需有至少两帧可解码画面，最长 60 秒。GIF 按百分之一秒记录时间，单帧至少显示 20 毫秒。找不到完整视频会提示失败，不会把封面或网页地址当作成功结果。
 - 旧页面、页面结构变化或媒体地址过期都可能影响识别。可刷新推文详情页后再试。复制过程中如果剪贴板有新内容，助手会取消本次写入。
 - 若需排查聊天软件兼容性，在 Chrome 打开 [本地测试页](tests/paste.html) 并按 ⌘V。该页面只显示粘贴的文件名、类型和字节数，禁止网络连接。
 
 ## 数据和权限
 
-- 内容脚本用于 `x.com` 和 `twitter.com`。它观察网页自身加载的时间线和 GraphQL 响应，在标签页内存中匹配媒体标识、预览图和播放地址。私信和聊天路径禁用复制。
-- 点击复制后，扩展仅从 `pbs.twimg.com` 和 `video.twimg.com` 请求匹配的媒体文件。下载请求不携带凭据，不调用第三方解析服务。
+- 内容脚本用于 `x.com` 和 `twitter.com`。它观察网页自身加载的时间线、GraphQL 响应和播放器请求的 X 主播放清单地址，在标签页内存中匹配媒体标识、预览图和播放地址。私信和聊天路径禁用复制。
+- 点击复制后，扩展仅从 `pbs.twimg.com` 和 `video.twimg.com` 请求匹配的媒体文件。分片必须属于同一条视频，缺少或中断的音画轨道会取消复制。下载请求不携带凭据，不调用第三方解析服务。
 - [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) 将文件分块传给本机助手。Chrome 的网页剪贴板接口无法稳定写入聊天软件能直接粘贴的本地文件引用，因此这一步由助手完成。助手在检测连接或复制时由 Chrome 启动，不监听网络端口。只接受本项目的扩展 ID `fmofbpelabmkegjgoljnhmdnddapmcgm`。清单中的 [`key`](https://developer.chrome.com/docs/extensions/reference/manifest/key) 是固定开发版 ID 的公钥。
 - 助手向 macOS 剪贴板写入本地文件。为支持稍后粘贴，文件保存在 `~/Library/Caches/local.x_media_copy/`。后续成功复制时清理创建超过 24 小时的旧缓存。删除缓存会使相应的文件粘贴失效。
 
 ## 开发和验证
 
-Chrome 直接加载 `extension/`。`observe.js` 提取媒体字段，`media.js` 匹配并校验来源，`content.js` 负责选中媒体和计算可见范围，`controls.js` 渲染按钮和提示，`background.js` 下载和传输文件。`native/Clipboard.swift` 使用系统 AVFoundation 解码、Image I/O 编码 GIF，使用 AppKit 写入文件剪贴板。
+Chrome 直接加载 `extension/`。`observe.js` 提取媒体字段，`media.js` 匹配并校验来源，`content.js` 负责选中媒体和计算可见范围，`controls.js` 渲染按钮和提示，`hls.js` 解析清单并校验分片，`background.js` 下载和传输文件。`native/Clipboard.swift` 使用系统 AVFoundation 合成 MP4 和解码视频帧，使用 Image I/O 编码 GIF、AppKit 写入文件剪贴板。
 
 在装有 Xcode 命令行工具的 Mac 上运行 `./install.command --package`，会将双架构测试包生成到 `dist/`。直接运行 `./install.command` 会同时安装到当前用户目录。修改扩展后重新加载并刷新 X，修改助手后重新构建安装。将来上架时需核对商店分配的扩展 ID，再用匹配的公钥构建助手安装包。
 
