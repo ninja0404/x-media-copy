@@ -86,6 +86,58 @@ async function copied(file) {
   assert.fail("没有生成 " + file + "，已请求 " + requests.join(", ") + "，错误 " + errors.join(", "));
 }
 
+async function checkToast(page) {
+  await page.setContent(`
+    <style>
+      body { margin: 0 }
+      main { width: min(600px, 100%); margin-left: max(0px, 50vw - 400px) }
+      [role=tablist] { height: 56px }
+      [role=status] { position: sticky; top: 72px; height: 0; text-align: center }
+      button { height: 36px }
+    </style>
+    <main>
+      <div role="tablist"></div>
+      <div role="status" hidden><button>显示 35 条帖子</button></div>
+      <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='40'%3E%3Crect width='80' height='40' fill='red'/%3E%3C/svg%3E">
+    </main>`);
+  await page.addScriptTag({ path: join(extension, "controls.js") });
+  const measure = () => page.evaluate(() => {
+    const output = copyControls.button.getRootNode().querySelector("output");
+    const box = output.getBoundingClientRect();
+    const preview = output.querySelector("canvas");
+    return {
+      center: box.left + box.width / 2, top: box.top, height: box.height,
+      color: getComputedStyle(output).color, background: getComputedStyle(output).backgroundColor,
+      preview: preview.getBoundingClientRect().width, previewX: preview.getBoundingClientRect().left
+    };
+  });
+  await page.evaluate(() => {
+    copyControls.notify({ node: document.querySelector("img"), media: { url: "sample" } }, "ok", "已复制 PNG", "2 KB");
+  });
+  await wait(250);
+  const light = await measure();
+  assert.equal(light.previewX, Math.round(light.previewX), "缩略图边缘应落在整数坐标上");
+  assert.ok(Math.abs(light.center - 620) <= 0.5, "提示应跟随时间线中心");
+  assert.equal(light.top, 72);
+  assert.equal(light.height, 36);
+  assert.equal(light.preview, 24);
+  assert.equal(light.color, "rgb(255, 255, 255)");
+  assert.equal(light.background, "rgba(16, 20, 26, 0.86)");
+  await page.evaluate(() => {
+    document.documentElement.style.colorScheme = "dark";
+    document.querySelector("[role=status]").hidden = false;
+  });
+  await page.setViewportSize({ width: 375, height: 720 });
+  await wait(250);
+  const dark = await measure();
+  assert.equal(dark.previewX, Math.round(dark.previewX));
+  assert.ok(Math.abs(dark.center - 187.5) <= 0.5);
+  assert.ok(dark.top >= 116 && dark.top < 130, "提示需避开 X 的新帖浮条");
+  assert.equal(dark.color, light.color);
+  assert.equal(dark.background, light.background);
+  await page.setViewportSize({ width: 1440, height: 820 });
+}
+
 function checkRejection(messages) {
   const input = Buffer.concat(messages.flatMap(message => {
     const data = Buffer.from(JSON.stringify(message));
@@ -147,7 +199,8 @@ try {
     '</script>'
   ].join("");
   context = await chromium.launchPersistentContext(profile, {
-    channel: "chromium", headless: true, viewport: { width: 1440, height: 820 }, env: { ...process.env, XMC_TEST_DIR: cache },
+    channel: "chromium", headless: true, viewport: { width: 1440, height: 820 },
+    env: { ...process.env, XMC_TEST_DIR: cache, PATH: "/usr/bin:/bin:/usr/sbin:/sbin" },
     args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension]
   });
   const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker", { timeout: 8000 });
@@ -173,6 +226,7 @@ try {
   });
   const page = context.pages()[0];
   page.on("pageerror", error => errors.push(error.message));
+  await checkToast(page);
   await page.goto("chrome-extension://" + id + "/popup.html");
   await page.getByText("已就绪").waitFor({ timeout: 4000 }).catch(async error => {
     console.error(await page.locator("body").innerText(), errors);
@@ -201,15 +255,21 @@ try {
   await page.locator("video").last().click({ modifiers: ["Alt"] });
   const output = await copied("X-animation.gif");
   const data = readFileSync(output);
-  assert.ok(data.includes(Buffer.from("NETSCAPE2.0")));
-  const frames = execFileSync("ffprobe", ["-v", "error", "-count_frames", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", output]);
-  assert.equal(Number(frames.toString().trim()), 32);
+  assert.ok(data.includes(Buffer.from("NETSCAPE2.0\x03\x01\x00\x00\x00")), "GIF 应无限循环");
+  const stream = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-count_frames", "-show_entries",
+    "stream=nb_read_frames,width,height,duration", "-of", "json", output])).streams[0];
+  assert.equal(Number(stream.nb_read_frames), 32);
+  assert.equal(Number(stream.duration), 1.6);
+  assert.equal(stream.width, 320);
+  assert.equal(stream.height, 180);
+  const hashes = execFileSync("ffmpeg", ["-v", "error", "-i", output, "-f", "framemd5", "-"], { encoding: "utf8" });
+  assert.equal(new Set(hashes.trim().split("\n").filter(line => !line.startsWith("#")).map(line => line.split(",").at(-1))).size, 32);
   assert.deepEqual(errors, []);
   assert.deepEqual(requests.filter(url => sources.has(url)), [
     pbs + "media/Right?format=png&name=orig", pbs + "media/Second?format=png&name=orig",
     pbs + "media/First?format=jpg&name=orig", movie, gif
   ]);
-  console.log("通过 MV3 加载、悬浮按钮、轮播裁切、横滑、容器缩放、纵向滚动、⌥ 点击、XHR 和 fetch、原文件逐字节对比、跨块传输、循环 GIF（32 帧）和 macOS 文件剪贴板验证。");
+  console.log("通过 MV3 加载、深色浮条定位与避让、缩略图、轮播裁切、横滑、容器缩放、纵向滚动、⌥ 点击、XHR 和 fetch、原文件逐字节对比、跨块传输、循环 GIF（32 帧）和 macOS 文件剪贴板验证。");
 } finally {
   await context?.close();
   rmSync(dir, { recursive: true, force: true });

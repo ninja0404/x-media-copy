@@ -33,7 +33,7 @@ const copyControls = (() => {
       transform: translateX(-100%);
     }
     [hidden] { display: none }
-    .disc, output, button::after {
+    .disc, button::after {
       background-color: rgb(16 20 26 / 62%);
       backdrop-filter: blur(16px) saturate(135%);
       box-shadow: 0 1px 4px #0002, inset 0 0 0 .75px #ffffff25;
@@ -95,25 +95,33 @@ const copyControls = (() => {
     }
     output {
       position: absolute;
-      left: 50%;
-      top: clamp(66px, 7vh, 80px);
-      transform: translateX(-50%);
+      left: 0;
+      top: 0;
       display: flex;
       gap: 8px;
       width: max-content;
-      max-width: 92vw;
-      padding: 10px 15px;
-      border-radius: 20px;
-      background-color: rgb(16 20 26 / 84%);
-      box-shadow: 0 5px 18px #0002, inset 0 0 0 .75px #ffffff20;
-      animation: appear 140ms ease-out;
-      transition: opacity 130ms ease-in, translate 130ms ease-in, display 130ms allow-discrete;
+      max-width: calc(100vw - 24px);
+      min-height: 36px;
+      padding: 6px 19px 6px 9px;
+      border-radius: 9999px;
+      font: 500 15px/20px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+      background-color: rgb(16 20 26 / 86%);
+      backdrop-filter: blur(14px) saturate(180%);
+      box-shadow: inset 0 0 0 .75px #ffffff30, 0 10px 28px -8px rgb(15 20 25 / 36%);
+      animation: appear 200ms cubic-bezier(.4,0,.2,1);
+      transition: opacity 150ms ease-in, translate 150ms ease-in, display 150ms allow-discrete;
     }
     output[hidden] { opacity: 0; translate: 0 -3px }
-    @media (max-height: 420px) { output { top: 12px } }
     output.busy { animation-delay: 220ms; animation-fill-mode: backwards }
-    output .mark { flex: none }
-    small { color: #ffffffbf; font-size: 12px; font-variant-numeric: tabular-nums }
+    output .mark { flex: none; width: 20px; height: 20px }
+    canvas {
+      flex: none;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      box-shadow: 0 0 0 1px #ffffff30;
+    }
+    small { color: #ffffffc9; font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums }
     small:empty { display: none }
     @keyframes appear { from { opacity: 0; translate: 0 -2px } }
     @keyframes spin { to { rotate: 1turn } }
@@ -141,6 +149,9 @@ const copyControls = (() => {
   const disc = document.createElement("span");
   const mark = document.createElement("span");
   const status = document.createElement("output");
+  const preview = document.createElement("canvas");
+  preview.width = preview.height = 48;
+  preview.setAttribute("aria-hidden", "true");
   const label = document.createElement("span");
   const detail = document.createElement("small");
   mark.className = "mark";
@@ -151,7 +162,7 @@ const copyControls = (() => {
     icon("warning", "M18 10A8 8 0 1 1 2 10 8 8 0 1 1 18 10M10 6v4.5m0 3v.1")
   );
   status.setAttribute("role", "status");
-  status.append(mark.cloneNode(true), label, detail);
+  status.append(mark.cloneNode(true), preview, label, detail);
   mark.append(icon("copy", "M4 13A2 2 0 0 1 2 11V4.5A2.5 2.5 0 0 1 4.5 2H11a2 2 0 0 1 2 2",
     "M9.5 7h6A2.5 2.5 0 0 1 18 9.5v6a2.5 2.5 0 0 1-2.5 2.5h-6A2.5 2.5 0 0 1 7 15.5v-6A2.5 2.5 0 0 1 9.5 7Z"));
   button.type = "button";
@@ -164,6 +175,7 @@ const copyControls = (() => {
   let current;
   let feedback;
   let timer;
+  let layoutTimer;
   let compact;
 
   function render() {
@@ -183,17 +195,53 @@ const copyControls = (() => {
     button.hidden = false;
   }
 
-  function notify(media, state, text, extra = "") {
+  function thumbnail(node) {
+    preview.hidden = true;
+    const width = node?.naturalWidth || node?.videoWidth;
+    const height = node?.naturalHeight || node?.videoHeight;
+    const side = Math.min(width, height);
+    if (!side || (node instanceof HTMLVideoElement && node.readyState < 2)) return;
+    const context = preview.getContext("2d");
+    if (!context) return;
+    context.clearRect(0, 0, preview.width, preview.height);
+    context.drawImage(node, (width - side) / 2, (height - side) / 2, side, side, 0, 0, preview.width, preview.height);
+    preview.hidden = false;
+  }
+
+  function position() {
+    const column = document.querySelector('main [data-testid="primaryColumn"]') || document.querySelector("main");
+    const bounds = column?.getBoundingClientRect();
+    const center = bounds?.width ? bounds.left + bounds.width / 2 : innerWidth / 2;
+    const box = status.getBoundingClientRect();
+    const tabs = column?.querySelector('[role="tablist"]')?.getBoundingClientRect();
+    let top = tabs && tabs.bottom > 0 && tabs.bottom < 140 ? tabs.bottom + 16 : 68;
+    for (const banner of column?.querySelectorAll('[role="status"]') || []) {
+      if (getComputedStyle(banner).position !== "sticky") continue;
+      const rect = banner.querySelector('button, [role="button"]')?.getBoundingClientRect();
+      if (rect?.height && rect.top < top + box.height) top = Math.max(top, rect.bottom + 10);
+    }
+    const left = Math.max(12, Math.min(innerWidth - box.width - 12, center - box.width / 2));
+    top = Math.max(12, Math.min(innerHeight - box.height - 12, top));
+    status.style.left = Math.round(left) + "px";
+    status.style.top = Math.round(top) + "px";
+  }
+
+  function notify(item, state, text, extra = "") {
     clearTimeout(timer);
-    feedback = media?.url;
+    if (!button.disabled) thumbnail(item?.node);
+    feedback = item?.media?.url;
     label.textContent = text;
     detail.textContent = extra;
     status.className = state;
     status.hidden = false;
     button.disabled = state === "busy";
     render();
+    position();
+    if (!layoutTimer) layoutTimer = setInterval(position, 200);
     if (!button.disabled) {
       timer = setTimeout(() => {
+        clearInterval(layoutTimer);
+        layoutTimer = undefined;
         status.hidden = true;
         feedback = undefined;
         render();

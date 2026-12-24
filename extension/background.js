@@ -14,7 +14,7 @@ function helper() {
   });
   port.onDisconnect.addListener(() => {
     const reason = chrome.runtime.lastError?.message;
-    failure = new Error(reason?.includes("not found") ? "未安装 Mac 助手，请先运行安装脚本" : "Mac 助手已断开，请检查安装");
+    failure = new Error(reason?.includes("not found") ? "请先安装 X 媒体复制 Mac 助手" : "Mac 助手已断开，请检查安装");
     pending?.reject(failure);
   });
   return {

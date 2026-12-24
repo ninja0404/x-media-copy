@@ -7,5 +7,5 @@ chrome.runtime.sendNativeMessage("local.x_media_copy", { action: "ping" }).then(
 }).catch(() => {
   status.textContent = "助手未连接";
   status.className = "error";
-  document.querySelector("p").textContent = "请在 Mac 上运行项目里的 install.command，然后重新打开扩展。";
+  document.querySelector("p").textContent = "请打开 X 媒体复制的 .pkg 安装包，安装后重新打开扩展。";
 });

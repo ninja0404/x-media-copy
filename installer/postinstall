@@ -1,0 +1,15 @@
+#!/bin/zsh -f
+set -euo pipefail
+umask 077
+support="$HOME/Library/Application Support"
+binary="$support/X Media Copy/clipboard"
+hosts="$support/Google/Chrome/NativeMessagingHosts"
+if [[ $EUID == 0 || ! -x "$binary" ]]; then
+  echo "未找到当前用户的 X 媒体复制助手" >&2
+  exit 1
+fi
+mkdir -p "$hosts"
+config=$(mktemp "$hosts/.x-media-copy.XXXXXXXX")
+trap 'rm -f "$config"' EXIT
+/usr/bin/plutil -insert path -string "$binary" -o "$config" "${0:h}/host.json"
+mv -f "$config" "$hosts/local.x_media_copy.json"

@@ -100,25 +100,25 @@
     if (!item || button.disabled || disabled()) return;
     const current = item.node.isConnected && inspect(item.node);
     if (!current || (item.media && current.media?.url !== item.media.url)) {
-      return notify(item.media, "error", "媒体已切换，请重新选择");
+      return notify(null, "error", "媒体已切换，请重新选择");
     }
     const media = current.media;
     if (!media) return notify(null, "error", "没有找到完整 MP4，请打开这条推文再试");
     const pending = "正在复制" + names[media.kind];
-    notify(media, "busy", pending);
+    notify(current, "busy", pending);
     let port;
     function done(state, text, detail) {
-      notify(media, state, text, detail);
+      notify(current, state, text, detail);
       port?.disconnect();
     }
     try {
       port = chrome.runtime.connect({ name: "xmc" });
       port.onMessage.addListener(result => {
         if (result.error) return done("error", result.error);
-        if (result.ok) return done("ok", "已复制", result.format + " · " + size(result.size));
-        if (result.converting) return notify(media, "busy", "正在生成 GIF");
+        if (result.ok) return done("ok", "已复制 " + result.format, size(result.size));
+        if (result.converting) return notify(current, "busy", "正在生成 GIF");
         const amount = result.total ? Math.floor(result.received / result.total * 100) + "%" : size(result.received);
-        notify(media, "busy", pending, amount);
+        notify(current, "busy", pending, amount);
       });
       port.onDisconnect.addListener(() => {
         if (chrome.runtime.lastError || button.disabled) done("error", "复制中断，请刷新页面重试");
