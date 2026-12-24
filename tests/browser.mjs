@@ -17,7 +17,8 @@ const cdn = "https://video.twimg.com/";
 const pbs = "https://pbs.twimg.com/";
 const poster = pbs + "amplify_video_thumb/42/img/clip.jpg";
 const movie = cdn + "amplify_video/42/vid/avc1/1280x720/sample.mp4?tag=12";
-const gif = cdn + "tweet_video/animation.mp4";
+const gifURL = name => cdn + "tweet_video/" + name + ".mp4";
+const originalGif = pbs + "media/Original?format=gif&name=orig";
 const sources = new Map();
 const requests = [];
 const errors = [];
@@ -174,12 +175,24 @@ try {
   const png = fixture("sample.png", "color=c=teal:s=400x300", "-frames:v", "1");
   const jpg = fixture("sample.jpg", "color=c=coral:s=400x300", "-frames:v", "1");
   const mp4 = fixture("movie.mp4", "testsrc2=size=1280x720:rate=24:duration=3", "-c:v", "libx264", "-crf", "17");
-  const animation = fixture("loop.mp4", "testsrc2=size=320x180:rate=20:duration=1.6", "-c:v", "libx264");
+  const animations = [
+    { name: "animation", width: 320, height: 180, rate: 20, frames: 32, duration: 1.6 },
+    { name: "slow", width: 240, height: 240, rate: 15, frames: 46, duration: 3.07,
+      options: ["-profile:v", "main", "-video_track_timescale", "100"] },
+    { name: "short", width: 240, height: 180, rate: 50, frames: 2, duration: 0.04 },
+    { name: "varied", width: 160, height: 120, rate: 10, frames: 8, duration: 1.4,
+      options: ["-vf", "setpts='if(lt(N,4),N,N*3-8)'", "-fps_mode", "vfr", "-bf", "0", "-video_track_timescale", "100"] }
+  ];
+  const original = fixture("original.gif", "testsrc2=size=112x96:rate=6", "-frames:v", "8", "-loop", "0");
   assert.ok(mp4.length > 2 * 384 * 1024);
   sources.set(pbs + "media/First?format=jpg&name=orig", jpg);
   sources.set(pbs + "media/Second?format=png&name=orig", png);
   sources.set(movie, mp4);
-  sources.set(gif, animation);
+  for (const { name, width, height, rate, frames, options = [] } of animations) {
+    sources.set(gifURL(name), fixture(name + ".mp4", `testsrc2=size=${width}x${height}:rate=${rate}`,
+      "-frames:v", String(frames), "-c:v", "libx264", ...options));
+  }
+  sources.set(originalGif, original);
   sources.set(pbs + "media/Right?format=png&name=orig", png);
   const html = [
     '<style>body{margin:20px}article{display:grid;grid-template-columns:240px 240px;gap:4px}div{position:relative}video,img{display:block;object-fit:cover;width:240px;height:168px;border-radius:12px}aside{position:absolute;inset:0}</style>',
@@ -187,7 +200,8 @@ try {
     '<a data-testid="tweetPhoto" href="/a/status/1/photo/1"><img src="' + pbs + 'media/First?format=jpg&name=small"></a>',
     '<a href="/a/status/1/photo/6"><img src="' + pbs + 'media/Second?format=webp&name=small"></a>',
     '<div role="group" aria-label="视频"><video poster="' + pbs + 'amplify_video_thumb/42/img/clip?format=webp&name=medium"></video><aside></aside></div>',
-    '<div data-testid="videoPlayer"><video poster="' + pbs + 'tweet_video_thumb/animation.jpg"></video></div>',
+    ...animations.map(({ name }) => `<div data-testid="videoPlayer"><video poster="${pbs}tweet_video_thumb/${name}.jpg"></video></div>`),
+    '<a href="/a/status/3/photo/1"><img src="' + pbs + 'media/Original.gif"></a>',
     '</article>',
     '<style>body{min-height:1100px}#clip{position:absolute;left:453px;top:380px;width:598px;overflow:clip}#rail{display:flex;overflow:auto hidden;gap:4px;padding:0 64px;scrollbar-width:none}#rail a{flex:none;overflow:hidden;border:1px solid silver;border-radius:12px}#rail img{width:412px;height:350px}</style>',
     '<div id="clip"><div id="rail">',
@@ -222,7 +236,8 @@ try {
     requests.push(url);
     if (!sources.has(url)) return route.fulfill({ status: 404 });
     const body = sources.get(url);
-    return route.fulfill({ contentType: url.startsWith(cdn) ? "video/mp4" : "image/png", body });
+    const contentType = url.startsWith(cdn) ? "video/mp4" : url === originalGif ? "image/gif" : "image/png";
+    return route.fulfill({ contentType, body });
   });
   const page = context.pages()[0];
   page.on("pageerror", error => errors.push(error.message));
@@ -252,24 +267,32 @@ try {
   assert.deepEqual(readFileSync(await copied("X-First.jpg")), jpg);
   await page.locator("aside").click({ modifiers: ["Alt"] });
   assert.deepEqual(readFileSync(await copied("X-42.mp4")), mp4);
-  await page.locator("video").last().click({ modifiers: ["Alt"] });
-  const output = await copied("X-animation.gif");
-  const data = readFileSync(output);
-  assert.ok(data.includes(Buffer.from("NETSCAPE2.0\x03\x01\x00\x00\x00")), "GIF 应无限循环");
-  const stream = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-count_frames", "-show_entries",
-    "stream=nb_read_frames,width,height,duration", "-of", "json", output])).streams[0];
-  assert.equal(Number(stream.nb_read_frames), 32);
-  assert.equal(Number(stream.duration), 1.6);
-  assert.equal(stream.width, 320);
-  assert.equal(stream.height, 180);
-  const hashes = execFileSync("ffmpeg", ["-v", "error", "-i", output, "-f", "framemd5", "-"], { encoding: "utf8" });
-  assert.equal(new Set(hashes.trim().split("\n").filter(line => !line.startsWith("#")).map(line => line.split(",").at(-1))).size, 32);
+  for (const { name, frames, width, height, duration } of animations) {
+    await page.locator(`video[poster$="/${name}.jpg"]`).click({ modifiers: ["Alt"] });
+    const output = await copied("X-" + name + ".gif");
+    const data = readFileSync(output);
+    assert.ok(data.includes(Buffer.from("NETSCAPE2.0\x03\x01\x00\x00\x00")), "GIF 应无限循环");
+    const info = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_entries",
+      "stream=width,height,duration:frame=pts_time", "-of", "json", output]));
+    assert.equal(info.frames.length, frames);
+    assert.equal(Number(info.streams[0].duration), duration);
+    assert.equal(info.streams[0].width, width);
+    assert.equal(info.streams[0].height, height);
+    const input = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_entries",
+      "frame=pts_time", "-of", "json", join(dir, name + ".mp4")]));
+    assert.deepEqual(info.frames.map(frame => frame.pts_time), input.frames.map(frame => frame.pts_time));
+    const hashes = execFileSync("ffmpeg", ["-v", "error", "-i", output, "-fps_mode", "passthrough",
+      "-f", "framemd5", "-"], { encoding: "utf8" });
+    assert.equal(new Set(hashes.trim().split("\n").filter(line => !line.startsWith("#")).map(line => line.split(",").at(-1))).size, frames);
+  }
+  await page.locator('img[src$="/Original.gif"]').click({ modifiers: ["Alt"] });
+  assert.deepEqual(readFileSync(await copied("X-Original.gif")), original);
   assert.deepEqual(errors, []);
   assert.deepEqual(requests.filter(url => sources.has(url)), [
     pbs + "media/Right?format=png&name=orig", pbs + "media/Second?format=png&name=orig",
-    pbs + "media/First?format=jpg&name=orig", movie, gif
+    pbs + "media/First?format=jpg&name=orig", movie, ...animations.map(({ name }) => gifURL(name)), originalGif
   ]);
-  console.log("通过 MV3 加载、深色浮条定位与避让、缩略图、轮播裁切、横滑、容器缩放、纵向滚动、⌥ 点击、XHR 和 fetch、原文件逐字节对比、跨块传输、循环 GIF（32 帧）和 macOS 文件剪贴板验证。");
+  console.log("通过 MV3 加载、深色浮条、轮播裁切、滚动与缩放、⌥ 点击、XHR 和 fetch、原文件逐字节对比、跨块传输、原生与转换 GIF（含变帧率及两帧动图）和 macOS 文件剪贴板验证。");
 } finally {
   await context?.close();
   rmSync(dir, { recursive: true, force: true });

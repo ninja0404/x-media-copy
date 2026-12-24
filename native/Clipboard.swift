@@ -82,25 +82,66 @@ func imageFormat(_ url: URL, animated: Bool = false) throws -> String {
     return ext == "jpeg" ? "jpg" : ext
 }
 
-func validateMovie(_ asset: AVURLAsset) async throws -> Double {
+func validateMovie(_ asset: AVURLAsset) async throws -> (AVAssetTrack, CMTime) {
     let stream = try FileHandle(forReadingFrom: asset.url)
     let header = try stream.read(upToCount: 12)
     try stream.close()
     guard header?.dropFirst(4).prefix(4) == Data("ftyp".utf8) else {
         throw CopyError("未收到有效的 MP4 视频")
     }
-    let duration = try await asset.load(.duration).seconds
-    guard duration.isFinite, duration > 0, try await !asset.loadTracks(withMediaType: .video).isEmpty else {
+    let duration = try await asset.load(.duration)
+    guard duration.isNumeric, duration > .zero, let track = try await asset.loadTracks(withMediaType: .video).first else {
         throw CopyError("视频不完整或没有画面")
     }
-    return duration
+    return (track, duration)
 }
 
-func makeGIF(_ asset: AVAsset, duration: Double, output: URL) async throws {
-    guard duration <= 60 else { throw CopyError("动图超过 60 秒，无法转换") }
-    let fps: CMTimeScale = 20
-    let count = Int((duration * Double(fps)).rounded())
-    guard count >= 2 else { throw CopyError("视频太短，无法生成多帧 GIF") }
+struct GIFFrame {
+    let time: CMTime
+    var tick: Int64 { time.convertScale(100, method: .roundHalfAwayFromZero).value }
+}
+
+func gifFrames(_ track: AVAssetTrack, duration: CMTime) async throws -> (frames: [GIFFrame], end: Int64) {
+    let ticksPerFrame: Int64 = 100 / 20
+    var frames: [GIFFrame] = []
+    var last: GIFFrame?
+    for segment in try await track.load(.segments) where !segment.isEmpty {
+        let mapping = segment.timeMapping
+        guard let cursor = track.makeSampleCursor(presentationTimeStamp: mapping.source.start) else {
+            throw CopyError("无法读取动图时间轴")
+        }
+        // The cursor uses media time, while AVAssetImageGenerator expects the edited movie timeline.
+        func movieTime(_ time: CMTime) -> CMTime {
+            CMTimeMapTimeFromRangeToRange(time, fromRange: mapping.source, toRange: mapping.target)
+        }
+        repeat {
+            let pts = cursor.presentationTimeStamp
+            guard pts < mapping.source.end else { break }
+            let time = movieTime(max(pts, mapping.source.start))
+            guard time.isNumeric, time >= .zero else { throw CopyError("动图时间戳异常") }
+            if time >= duration { break }
+            let frame = GIFFrame(time: time)
+            last = frame
+            if let previous = frames.last, frame.tick / ticksPerFrame == previous.tick / ticksPerFrame { continue }
+            frames.append(frame)
+        } while cursor.stepInPresentationOrder(byCount: 1) == 1
+    }
+    if frames.count == 1, let last, last.time > frames[0].time { frames.append(last) }
+    guard frames.count >= 2, let first = track.makeSampleCursorAtFirstSampleInDecodeOrder(),
+          let final = track.makeSampleCursorAtLastSampleInDecodeOrder() else {
+        throw CopyError("没有足够的画面生成多帧 GIF")
+    }
+    // With B-frames the last displayed sample may not be the last one in decode order.
+    let span = final.decodeTimeStamp + final.currentSampleDuration - first.decodeTimeStamp
+    let end = min(duration, frames[0].time + span)
+    guard end.isNumeric, end > frames[frames.count - 1].time else { throw CopyError("动图时长异常") }
+    return (frames, end.convertScale(100, method: .roundHalfAwayFromZero).value)
+}
+
+func makeGIF(_ asset: AVAsset, track: AVAssetTrack, duration: CMTime, output: URL) async throws {
+    guard duration.seconds <= 60 else { throw CopyError("动图超过 60 秒，无法转换") }
+    let (frames, end) = try await gifFrames(track, duration: duration)
+    let count = frames.count
     guard let destination = CGImageDestinationCreateWithURL(output as CFURL, UTType.gif.identifier as CFString, count, nil) else {
         throw CopyError("无法创建 GIF 文件")
     }
@@ -110,22 +151,25 @@ func makeGIF(_ asset: AVAsset, duration: Double, output: URL) async throws {
             kCGImagePropertyGIFHasGlobalColorMap: false
         ]
     ] as CFDictionary)
-    let properties = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 1 / Double(fps)]] as CFDictionary
     let generator = AVAssetImageGenerator(asset: asset)
     generator.appliesPreferredTrackTransform = true
     generator.maximumSize = CGSize(width: 640, height: 640)
     generator.requestedTimeToleranceBefore = .zero
     generator.requestedTimeToleranceAfter = .zero
-    let times = (0..<count).map { CMTime(value: Int64($0), timescale: fps) }
     var written = 0
-    for await result in generator.images(for: times) {
+    for await result in generator.images(for: frames.map(\.time)) {
         switch result {
         case let .success(requested, image, _):
-            guard written < count, requested == times[written] else { throw CopyError("GIF 帧顺序异常") }
-            autoreleasepool { CGImageDestinationAddImage(destination, image, properties) }
+            guard written < count, requested == frames[written].time else { throw CopyError("GIF 帧顺序异常") }
+            let next = written + 1 < count ? frames[written + 1].tick : end
+            let delay = Double(max(2, next - frames[written].tick)) / 100
+            autoreleasepool {
+                let properties = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: delay]] as CFDictionary
+                CGImageDestinationAddImage(destination, image, properties)
+            }
             written += 1
-        case .failure:
-            throw CopyError("无法读取动图画面")
+        case let .failure(_, error):
+            throw CopyError("无法读取动图第 \(written + 1) 帧（\((error as NSError).code)）")
         }
     }
     guard written == count, CGImageDestinationFinalize(destination) else { throw CopyError("GIF 转换失败") }
@@ -179,10 +223,10 @@ struct Clipboard {
             try files.moveItem(at: input, to: file)
         } else {
             let asset = AVURLAsset(url: input)
-            let duration = try await validateMovie(asset)
+            let (track, duration) = try await validateMovie(asset)
             if kind == "gif" {
                 file = base.appendingPathExtension("gif")
-                try await makeGIF(asset, duration: duration, output: file)
+                try await makeGIF(asset, track: track, duration: duration, output: file)
                 try files.removeItem(at: input)
             } else {
                 file = base.appendingPathExtension("mp4")
