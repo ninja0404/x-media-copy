@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+  <title>X 媒体复制 · 粘贴测试</title>
+  <style>
+    body { color-scheme: light dark; margin: 0; background: Canvas; color: CanvasText; font: 16px/1.5 system-ui; }
+    main { max-width: 480px; margin: 20vh auto; padding: 24px; }
+    h1 { font-size: 22px; }
+    output { display: block; border: 2px dashed #85939f; border-radius: 14px; padding: 32px 20px; white-space: pre-line; text-align: center; }
+    p { font-size: 14px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>粘贴测试</h1>
+    <output>按 ⌘V 粘贴刚复制的文件</output>
+    <p>本页只在本机显示文件名、类型和大小，不会上传文件。</p>
+  </main>
+  <script>
+    document.addEventListener("paste", event => {
+      event.preventDefault();
+      const files = Array.from(event.clipboardData.files);
+      document.querySelector("output").textContent = files.length ?
+        files.map(file => [file.name, file.type, file.size + " 字节"].join("\n")).join("\n\n") :
+        "没有收到文件";
+    });
+  </script>
+</body>
+</html>

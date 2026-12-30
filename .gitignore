@@ -1,0 +1,17 @@
+.DS_Store
+.qa/
+.build/
+node_modules/
+*.pem
+*.crx
+*.zip
+dist/
+AGENTS.md
+.codex/
+.env
+.env.*
+*.key
+*.p12
+*.p8
+*.pkg
+*.pkg.sha256
