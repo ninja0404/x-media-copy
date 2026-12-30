@@ -2,7 +2,7 @@
 
 在 Mac 上一键复制 X（Twitter）的完整帖子截图，或把图片、GIF 动图和 MP4 视频复制为文件。
 
-**[下载 macOS 安装包 · v0.5.3](https://github.com/ninja0404/x-media-copy/releases/download/v0.5.3/X-Media-Copy-0.5.3-macOS.pkg)** · [版本说明与校验值](https://github.com/ninja0404/x-media-copy/releases/tag/v0.5.3) · [Agent 安装指南](INSTALL.md)
+**[下载最新正式版 · macOS 安装包与校验值](https://github.com/ninja0404/x-media-copy/releases/latest)** · [Agent 安装指南](INSTALL.md)
 
 支持 macOS 13 及以上版本（Apple 芯片和 Intel）和 Google Chrome 140 及以上版本。一个 `.pkg` 内含 Mac 剪贴板助手和 Chrome 扩展，无需安装开发工具或 FFmpeg。
 
@@ -21,10 +21,10 @@ https://raw.githubusercontent.com/ninja0404/x-media-copy/main/INSTALL.md
 <details>
 <summary>手动安装或更新（如果 Agent 已装好 .pkg，请从第 2 步继续）</summary>
 
-1. 下载并核对[安装包](https://github.com/ninja0404/x-media-copy/releases/tag/v0.5.3)后，双击 `X-Media-Copy-0.5.3-macOS.pkg`，按提示为当前用户安装。
+1. 在[最新正式版](https://github.com/ninja0404/x-media-copy/releases/latest)的 Assets 中下载 `.pkg` 和同名的 `.pkg.sha256`。核对 SHA-256 后，双击安装包，按提示为当前用户安装。
 2. 在 Chrome 地址栏打开 `chrome://extensions/`，启用「开发者模式」，点击[加载已解压的扩展程序](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked)。
 3. 在目录选择窗口按 **⌘⇧G**，粘贴 `~/Library/Application Support/X Media Copy/extension`，按回车，选择该文件夹。
-4. 在 Chrome 工具栏的扩展菜单中打开「X 媒体复制」，确认显示 **v0.5.3** 和 **已就绪**，然后刷新已打开的 X 页面。
+4. 在 Chrome 工具栏的扩展菜单中打开「X 媒体复制」，确认版本号与所下载的正式版一致，状态为 **已就绪**，然后刷新已打开的 X 页面。
 
 更新时安装新版 `.pkg`，在扩展管理页点「重新加载」并刷新 X。Chrome 会继续使用首次加载的目录。若最初加载的是源码目录，请先同步源码，避免重复加载。
 
