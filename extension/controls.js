@@ -200,9 +200,18 @@ const copyControls = (() => {
   let timer;
   let layoutTimer;
   let compact;
+  let disposed = false;
+
+  function mount() {
+    const previous = document.querySelector("html > x-media-copy");
+    // 没有卸载监听器的旧脚本会重新挂载被移除的按钮，放到无插槽的宿主内使其保持连接且不可见。
+    if (previous) host.append(previous);
+    document.documentElement.append(host);
+  }
 
   function render() {
-    if (!host.isConnected) document.documentElement.append(host);
+    if (disposed) return;
+    if (!host.isConnected) mount();
     const state = feedback && feedback === current ? status.className : "idle";
     const classes = state + (compact ? " compact" : "");
     if (button.className !== classes) button.className = classes;
@@ -262,6 +271,7 @@ const copyControls = (() => {
   }
 
   function notify(item, state, text, extra = "") {
+    if (disposed) return;
     clearTimeout(timer);
     if (!button.disabled) thumbnail(item?.node);
     feedback = item?.post || item?.media?.url;
@@ -284,5 +294,12 @@ const copyControls = (() => {
     }
   }
 
-  return { host, button, camera, show, showCamera, notify };
+  function dispose() {
+    disposed = true;
+    clearTimeout(timer);
+    clearInterval(layoutTimer);
+    host.remove();
+  }
+
+  return { host, button, camera, show, showCamera, notify, dispose, mount };
 })();

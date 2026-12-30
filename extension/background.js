@@ -3,6 +3,29 @@ importScripts("media.js", "hls.js");
 const limit = 512 * 1024 * 1024;
 let busy = false;
 
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+  if (reason !== "install" && reason !== "update") return;
+  const scripts = chrome.runtime.getManifest().content_scripts;
+  const tabs = await chrome.tabs.query({ url: scripts[0].matches, discarded: false });
+  await Promise.all(tabs.map(async ({ id: tabId, url }) => {
+    if (!url || /^\/(messages|i\/chat)/.test(new URL(url).pathname)) return;
+    try {
+      const [page] = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: () => /^(x|twitter)\.com$/.test(location.hostname) && location.protocol === "https:" &&
+          !/^\/(messages|i\/chat)/.test(location.pathname) && typeof copyControls === "undefined"
+      });
+      if (!page?.result) return;
+      const target = { tabId, documentIds: [page.documentId] };
+      for (const { js: files, world } of scripts) {
+        await chrome.scripting.executeScript({ target, files, world });
+      }
+    } catch (error) {
+      console.debug("[X 媒体复制] 未能接管标签页", error.message);
+    }
+  }));
+});
+
 function helper() {
   const port = chrome.runtime.connectNative("local.x_media_copy");
   let pending;

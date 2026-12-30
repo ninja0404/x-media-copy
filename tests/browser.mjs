@@ -140,6 +140,35 @@ async function carousel(page) {
   assert.ok(!await hitsCopy(1007, 407), "移出轮播后隐藏按钮且不遮挡图片");
 }
 
+async function syncWindow(page) {
+  const session = await page.context().newCDPSession(page);
+  const { windowId } = await session.send("Browser.getWindowForTarget");
+  await session.send("Browser.setContentsSize", { windowId, ...page.viewportSize() });
+  await session.detach();
+}
+
+async function reloadExtension(page) {
+  const before = await page.evaluate(() => {
+    window.savedFetch = window.fetch;
+    window.savedOpen = XMLHttpRequest.prototype.open;
+    window.savedControls = document.querySelector("x-media-copy");
+    return scrollY;
+  });
+  const manager = await context.newPage();
+  await manager.goto("chrome://extensions/");
+  const devMode = manager.locator("#devMode");
+  if (!await devMode.isChecked()) await devMode.click();
+  const started = context.waitForEvent("serviceworker", { timeout: 5000 });
+  await manager.locator("extensions-item#" + id + " #dev-reload-button").click({ timeout: 4000 });
+  await started;
+  await manager.close();
+  await page.bringToFront();
+  await syncWindow(page);
+  await page.waitForFunction(() => window.savedControls?.isConnected === false, null, { timeout: 4000 });
+  assert.equal(await page.evaluate(() => scrollY), before);
+  assert.ok(await page.evaluate(() => window.fetch === savedFetch && XMLHttpRequest.prototype.open === savedOpen));
+}
+
 async function checkPostScreenshot(page, worker) {
   const photo = pbs + "media/First?format=jpg&name=small";
   await page.route("https://x.com/a/status/123", route => route.fulfill({
@@ -198,10 +227,7 @@ async function checkPostScreenshot(page, worker) {
     await paint();
     assert.ok(await hits(x, y), "移动至相机时保持可点击");
   }
-  const session = await page.context().newCDPSession(page);
-  const { windowId } = await session.send("Browser.getWindowForTarget");
-  await session.send("Browser.setContentsSize", { windowId, width: 1440, height: 820 });
-  await session.detach();
+  await syncWindow(page);
   const [x, y] = await camera();
   await page.mouse.move(10, 400);
   await paint();
@@ -293,6 +319,10 @@ async function checkPostScreenshot(page, worker) {
     window.scrollTo(0, 200);
   });
   await paint();
+  await page.locator("p").hover();
+  await paint();
+  await reloadExtension(page);
+  await page.mouse.move(10, 400);
   await compareScreenshot();
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.reload();
@@ -515,6 +545,9 @@ try {
   });
   const page = context.pages()[0];
   page.on("pageerror", error => errors.push(error.message));
+  page.on("console", message => {
+    if (message.type() === "warning" && message.text().includes("[X 媒体复制]")) errors.push(message.text());
+  });
   await checkToast(page);
   await page.goto("chrome-extension://" + id + "/popup.html");
   assert.equal(await page.locator("small").textContent(), "v" + JSON.parse(readFileSync("package.json")).version);
@@ -532,8 +565,13 @@ try {
   await page.waitForSelector("body[data-ready=true]");
   await carousel(page);
   assert.deepEqual(readFileSync(await copied("X-Right.png")), png);
+  await reloadExtension(page);
+  await page.mouse.move(360, 100);
+  await page.waitForSelector("x-media-copy", { state: "attached", timeout: 3000 });
+  await reloadExtension(page);
   await page.mouse.move(350, 100);
   await page.waitForSelector("x-media-copy", { state: "attached", timeout: 3000 });
+  assert.equal(await page.locator("x-media-copy").count(), 1);
   await page.mouse.move(478, 46);
   if (process.env.XMC_SCREENSHOT) await page.screenshot({ path: process.env.XMC_SCREENSHOT });
   await page.mouse.click(478, 46);

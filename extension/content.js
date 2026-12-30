@@ -1,9 +1,14 @@
 (() => {
+  document.dispatchEvent(new Event("xmc:takeover"));
+  if (document.querySelector("html > x-media-copy")) copyControls.mount();
+  const lifecycle = new AbortController();
+  const { signal } = lifecycle;
+  const capture = { capture: true, signal };
   const index = new XMedia.Index();
   const { host, button, camera, show, showCamera, notify } = copyControls;
   const names = { photo: "图片", gif: " GIF", video: "视频" };
   const group = '[data-testid="videoPlayer"], [data-testid="videoComponent"], [data-testid="tweetPhoto"], a[href*="/photo/"], a[href*="/video/"], [role="group"][aria-label]';
-  const disabled = () => /^\/(messages|i\/chat)(\/|$)/.test(location.pathname);
+  const disabled = () => !chrome.runtime?.id || /^\/(messages|i\/chat)(\/|$)/.test(location.pathname);
   const resize = new ResizeObserver(schedule);
   let post;
   let target;
@@ -16,9 +21,9 @@
     if (disabled()) return;
     index.add(event.detail);
     onMedia?.();
-  });
+  }, { signal });
 
-  new PerformanceObserver(list => {
+  const resources = new PerformanceObserver(list => {
     if (disabled()) return;
     for (const { name } of list.getEntries()) {
       if (name.startsWith("https://video.twimg.com/") && name.includes(".m3u8")) {
@@ -26,7 +31,17 @@
         onMedia?.();
       }
     }
-  }).observe({ type: "resource", buffered: true });
+  });
+  resources.observe({ type: "resource", buffered: true });
+
+  document.addEventListener("xmc:takeover", () => {
+    if (chrome.runtime?.id) return;
+    lifecycle.abort();
+    resources.disconnect();
+    resize.disconnect();
+    point = undefined;
+    copyControls.dispose();
+  }, { signal });
 
   function inspect(element) {
     const box = element.closest(group);
@@ -50,7 +65,7 @@
     if (disabled()) return {};
     let article;
     for (const element of document.elementsFromPoint(x, y)) {
-      if (element === host) continue;
+      if (element.localName === "x-media-copy") continue;
       article ??= element.closest('article[data-testid="tweet"], [role="article"]');
       const item = inspect(element);
       if (item && x >= item.rect.left && x < item.rect.right && y >= item.rect.top && y < item.rect.bottom) return { article, item };
@@ -66,7 +81,7 @@
     const y = rect.top + rect.height / 2;
     if (!rect.width || y < 0 || y > innerHeight || y > article.getBoundingClientRect().top + 96) return showCamera();
     let x = rect.left + rect.width / 2 - 46;
-    const under = (x) => document.elementsFromPoint(x, y).find(el => el !== host);
+    const under = (x) => document.elementsFromPoint(x, y).find(el => el.localName !== "x-media-copy");
     const neighbor = under(x)?.closest('button, [role="button"]');
     if (neighbor && neighbor !== menu && article.contains(neighbor)) x = neighbor.getBoundingClientRect().left - 20;
     if (!article.contains(under(x))) return showCamera();
@@ -158,7 +173,7 @@
     let port;
     function done(state, text, detail) {
       notify(current, state, text, detail);
-      port?.disconnect();
+      if (chrome.runtime?.id) port?.disconnect();
     }
     try {
       port = chrome.runtime.connect({ name: "xmc" });
@@ -171,11 +186,11 @@
         notify(current, "busy", pending, amount);
       });
       port.onDisconnect.addListener(() => {
-        if (chrome.runtime.lastError || button.disabled) done("error", "复制中断，请刷新页面重试");
+        if (chrome.runtime?.lastError || button.disabled) done("error", "复制中断，请重试");
       });
       port.postMessage(media);
     } catch {
-      done("error", "扩展已更新，请刷新页面重试");
+      done("error", "扩展连接中断，请重试");
     }
   }
 
@@ -189,19 +204,24 @@
     const item = { post };
     const url = location.href;
     notify(item, "busy", "正在复制截图");
+    let stage = "请求截图权限";
     try {
       const result = await chrome.runtime.sendMessage({ action: "allowScreenshot" });
       if (!result?.allowed) return notify(item, "error", "未获得截图权限");
       if (disabled() || location.href !== url) return notify(item, "error", "页面已切换，已取消截图");
+      stage = "截取帖子";
       const blob = await postScreenshot(item.post, host, disabled);
-      if (document.hidden || location.href !== url) return notify(item, "error", "页面已切换，已取消截图");
+      if (disabled() || document.hidden || location.href !== url) return notify(item, "error", "页面已切换，已取消截图");
+      stage = "写入剪贴板";
       await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
       notify(item, "ok", "已复制帖子截图", size(blob.size));
     } catch (error) {
-      console.warn("[X 媒体复制] 截图失败", error.name);
-      notify(item, "error", error.name === "ScreenshotError" ? error.message : "截图复制失败，请保持页面在前台并重试");
+      if (!chrome.runtime?.id) return;
+      if (error.name === "ScreenshotError") return notify(item, "error", error.message);
+      console.warn("[X 媒体复制]", stage + "失败", error.name, error.message);
+      notify(item, "error", stage + "失败，请保持页面在前台并重试");
     }
-  });
+  }, { signal });
   button.addEventListener("click", event => {
     if (!event.isTrusted) return;
     if (event.detail && atPoint(event.clientX, event.clientY).item?.node !== target?.node) {
@@ -209,20 +229,20 @@
       return;
     }
     copy(target);
-  });
+  }, { signal });
   window.addEventListener("pointermove", event => {
     if (!event.isTrusted || event.pointerType === "touch") return;
     point = { x: event.clientX, y: event.clientY };
     schedule();
-  }, true);
+  }, capture);
   window.addEventListener("pointerout", event => {
     if (!event.relatedTarget) {
       point = undefined;
       present();
     }
-  }, true);
-  window.addEventListener("scroll", schedule, true);
-  window.addEventListener("resize", schedule);
+  }, capture);
+  window.addEventListener("scroll", schedule, capture);
+  window.addEventListener("resize", schedule, { signal });
   window.addEventListener("click", event => {
     if (!event.isTrusted || !event.altKey || event.button !== 0 || event.target === host) return;
     const { item } = atPoint(event.clientX, event.clientY);
@@ -230,7 +250,7 @@
     event.preventDefault();
     event.stopImmediatePropagation();
     copy(item);
-  }, true);
+  }, capture);
   window.addEventListener("keydown", event => {
     if (!event.isTrusted || !(event.target instanceof Element)) return;
     if (event.key === "Escape") present();
@@ -241,5 +261,5 @@
       event.stopImmediatePropagation();
       copy(item);
     }
-  }, true);
+  }, capture);
 })();

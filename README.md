@@ -24,9 +24,9 @@ https://raw.githubusercontent.com/ninja0404/x-media-copy/main/INSTALL.md
 1. 在[最新正式版](https://github.com/ninja0404/x-media-copy/releases/latest)的 Assets 中下载 `.pkg` 和同名的 `.pkg.sha256`。核对 SHA-256 后，双击安装包，按提示为当前用户安装。
 2. 在 Chrome 地址栏打开 `chrome://extensions/`，启用「开发者模式」，点击[加载已解压的扩展程序](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked)。
 3. 在目录选择窗口按 **⌘⇧G**，粘贴 `~/Library/Application Support/X Media Copy/extension`，按回车，选择该文件夹。
-4. 在 Chrome 工具栏的扩展菜单中打开「X 媒体复制」，确认版本号与所下载的正式版一致，状态为 **已就绪**，然后刷新已打开的 X 页面。
+4. 在 Chrome 工具栏的扩展菜单中打开「X 媒体复制」，确认版本号与所下载的正式版一致，状态为 **已就绪**。
 
-更新时安装新版 `.pkg`，在扩展管理页点「重新加载」并刷新 X。Chrome 会继续使用首次加载的目录。若最初加载的是源码目录，请先同步源码，避免重复加载。
+更新时安装新版 `.pkg`，在扩展管理页点「重新加载」即可。已打开的 X 页面会自动连接新版，保留当前浏览位置。Chrome 会继续使用首次加载的目录。若最初加载的是源码目录，请先同步源码，避免重复加载。
 
 </details>
 
@@ -58,7 +58,7 @@ https://raw.githubusercontent.com/ninja0404/x-media-copy/main/INSTALL.md
 ## 数据和权限
 
 - 首次点击相机时，Chrome 会请求可选的「所有网站」访问权限。这个权限范围较广，扩展仅在 X 和 Twitter 的帖子上调用 [Chrome 标签页截图接口](https://developer.chrome.com/docs/extensions/reference/api/tabs#method-captureVisibleTab)。拒绝后仍可复制原媒体。截图在本机裁切，只有帖子范围的 PNG 写入剪贴板，不保存文件、不上传截图。为绘制屏幕外的内容，扩展可能从 X 的图片和表情 CDN 读取帖子已引用的图片，请求不携带凭据。
-- 内容脚本用于 `x.com` 和 `twitter.com`。它观察网页自身加载的时间线、GraphQL 响应和播放器请求的 X 主播放清单地址，在标签页内存中匹配媒体标识、预览图和播放地址。私信和聊天路径禁用复制。
+- 安装、更新或重新加载时，扩展通过 `scripting` 在已打开的 `x.com` 和 `twitter.com` 标签页中启用内容脚本，无需刷新网页。它观察网页自身加载的时间线、GraphQL 响应和播放器请求的 X 主播放清单地址，在标签页内存中匹配媒体标识、预览图和播放地址。私信和聊天路径禁用复制。
 - 点击媒体复制图标后，扩展仅从 `pbs.twimg.com` 和 `video.twimg.com` 请求匹配的媒体文件。分片必须属于同一条视频，缺少或中断的音画轨道会取消复制。下载请求不携带凭据，不调用第三方解析服务。
 - [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) 将文件分块传给本机助手。Chrome 的网页剪贴板接口无法稳定写入聊天软件能直接粘贴的本地文件引用，因此这一步由助手完成。助手在检测连接或复制时由 Chrome 启动，不监听网络端口。只接受本项目的扩展 ID `fmofbpelabmkegjgoljnhmdnddapmcgm`。清单中的 [`key`](https://developer.chrome.com/docs/extensions/reference/manifest/key) 是固定开发版 ID 的公钥。
 - 助手向 macOS 剪贴板写入本地文件。为支持稍后粘贴，文件保存在 `~/Library/Caches/local.x_media_copy/`。后续成功复制时清理创建超过 24 小时的旧缓存。删除缓存会使相应的文件粘贴失效。
@@ -67,7 +67,7 @@ https://raw.githubusercontent.com/ninja0404/x-media-copy/main/INSTALL.md
 
 Chrome 直接加载 `extension/`。`observe.js` 提取媒体字段，`media.js` 匹配并校验来源，`content.js` 负责选中媒体和计算可见范围，`controls.js` 渲染按钮和提示，`screenshot.js` 裁切可见画面并在本机绘制屏幕外的帖子内容，`hls.js` 解析清单并校验分片，`background.js` 下载和传输文件。`native/Clipboard.swift` 使用系统 AVFoundation 合成 MP4 和解码视频帧，使用 Image I/O 编码 GIF、AppKit 写入文件剪贴板。
 
-在装有 Xcode 命令行工具的 Mac 上运行 `./install.command --package`，会将双架构安装包生成到 `dist/`。直接运行 `./install.command` 会同时安装到当前用户目录。修改扩展后重新加载并刷新 X，修改助手后重新构建安装。将来上架时需核对商店分配的扩展 ID，再用匹配的公钥构建助手安装包。
+在装有 Xcode 命令行工具的 Mac 上运行 `./install.command --package`，会将双架构安装包生成到 `dist/`。直接运行 `./install.command` 会同时安装到当前用户目录。修改扩展后在 Chrome 中重新加载扩展，修改助手后重新构建安装。将来上架时需核对商店分配的扩展 ID，再用匹配的公钥构建助手安装包。
 
 使用 Node.js 20 或更新版本在项目根目录运行以下命令。
 
@@ -80,7 +80,7 @@ XMC_TEST_SCALE=1 npm run test:e2e
 npm run test:package
 ```
 
-端到端测试在 Mac 上编译供测试使用的助手，使用 FFmpeg 和 ffprobe 生成无声素材并检查动画。这些命令仅供开发测试使用。测试使用独立浏览器配置、模拟 X 响应和独立命名的剪贴板。截图测试默认使用 2 倍像素密度，设置 `XMC_TEST_SCALE=1` 可验证 1 倍屏。测试预授予测试扩展截图权限，在写入系统剪贴板前拦截 PNG，检查截图范围、屏幕外互动栏、滚动事件和切换标签页时的取消行为。媒体测试检查浮条定位、轮播裁切、原文件字节、GIF 帧数、时长、循环和无效输入。真实 X 页面与接收应用的兼容性需要另行验证。
+端到端测试在 Mac 上编译供测试使用的助手，使用 FFmpeg 和 ffprobe 生成无声素材并检查动画。这些命令仅供开发测试使用。测试使用独立浏览器配置、模拟 X 响应和独立命名的剪贴板。截图测试默认使用 2 倍像素密度，设置 `XMC_TEST_SCALE=1` 可验证 1 倍屏。测试预授予测试扩展截图权限，在写入系统剪贴板前拦截 PNG，检查截图范围、屏幕外互动栏、滚动事件和切换标签页时的取消行为。重载测试在 Chrome 扩展管理页点击「重新加载」，验证页面和滚动位置保留、按钮无重复、截图和已加载媒体仍能复制。媒体测试检查浮条定位、轮播裁切、原文件字节、GIF 帧数、时长、循环和无效输入。真实 X 页面与接收应用的兼容性需要另行验证。
 
 安装包测试会构建并解包 `.pkg`，使用临时用户目录检查助手注册、可执行文件架构、动态库来源和 Chrome 握手协议，不修改实际安装。
 

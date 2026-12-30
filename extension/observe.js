@@ -1,4 +1,14 @@
 (() => {
+  if (/^\/(messages|i\/chat)/.test(location.pathname)) return;
+  const replay = Symbol.for("xmc:replay");
+  if (window[replay]) return window[replay]();
+  if (document.querySelector("html > x-media-copy > x-media-copy")) return;
+  const recent = new Map();
+  const emit = detail => document.dispatchEvent(new CustomEvent("xmc:media", { detail }));
+  window[replay] = () => {
+    if (!/^\/(messages|i\/chat)/.test(location.pathname)) recent.forEach(emit);
+  };
+
   const relevant = (url) => {
     if (/^\/(messages|i\/chat)(\/|$)/.test(location.pathname)) return false;
     const { hostname, pathname } = new URL(url, location.href);
@@ -31,14 +41,16 @@
         const variants = (item.video_info ?? item.videoInfo)?.variants ?? item.variants;
         const files = Array.isArray(variants) ? variants.filter(v => typeof v?.url === "string") : [];
         if (item.type === "photo" || files.length) {
-          document.dispatchEvent(new CustomEvent("xmc:media", {
-            detail: {
-              type: item.type,
-              poster,
-              link: item.expanded_url ?? item.expandedUrl,
-              variants: files.map(({ url, bitrate, bit_rate }) => ({ url, bitrate: bitrate ?? bit_rate }))
-            }
-          }));
+          const detail = {
+            type: item.type,
+            poster,
+            link: item.expanded_url ?? item.expandedUrl,
+            variants: files.map(({ url, bitrate, bit_rate }) => ({ url, bitrate: bitrate ?? bit_rate }))
+          };
+          recent.delete(poster);
+          recent.set(poster, detail);
+          if (recent.size > 800) recent.delete(recent.keys().next().value);
+          emit(detail);
         }
       } else {
         const bindings = item.binding_values ?? item.bindingValues;
