@@ -2,28 +2,26 @@
 
 在 Mac 上一键复制 X（Twitter）的完整帖子截图，或把图片、GIF 动图和 MP4 视频复制为文件。
 
-**[下载 macOS 安装包 · v0.5.3 测试版](https://github.com/ninja0404/x-media-copy/releases/download/v0.5.3/X-Media-Copy-0.5.3-macOS.pkg)** · [版本说明与校验值](https://github.com/ninja0404/x-media-copy/releases/tag/v0.5.3) · [Agent 安装指南](INSTALL.md)
+**[下载 macOS 安装包 · v0.5.3](https://github.com/ninja0404/x-media-copy/releases/download/v0.5.3/X-Media-Copy-0.5.3-macOS.pkg)** · [版本说明与校验值](https://github.com/ninja0404/x-media-copy/releases/tag/v0.5.3) · [Agent 安装指南](INSTALL.md)
 
 支持 macOS 13 及以上版本（Apple 芯片和 Intel）和 Google Chrome 140 及以上版本。一个 `.pkg` 内含 Mac 剪贴板助手和 Chrome 扩展，无需安装开发工具或 FFmpeg。
 
-## 让 Agent 帮你安装
+## 让 Agent 帮你安装或更新
 
 把下面整段复制给能操作你这台 Mac 的 Agent（例如 Codex）。不用提前下载文件或克隆仓库。
 
 ```text
-请在我当前的 Mac 用户下安装「X 媒体复制」v0.5.3 测试版。
-先阅读 https://raw.githubusercontent.com/ninja0404/x-media-copy/v0.5.3/INSTALL.md
-按指南检查环境、下载并校验项目发布的 .pkg，说明未签名风险，等我确认后安装。
-请在我使用的 Google Chrome 中加载扩展，核对版本和「已就绪」状态。
-如果有一步必须由我操作，请告诉我具体怎么做，完成后继续验证。不要关闭系统安全保护或发送消息。
+请按下面的指南，在我的 Mac 上安装最新版「X 媒体复制」Chrome 扩展。如果已安装，请直接升级并保留原有配置。需要我手动操作时再告诉我。
+
+https://raw.githubusercontent.com/ninja0404/x-media-copy/main/INSTALL.md
 ```
 
-> **安装前请了解**　测试包尚未使用 Developer ID 签名，也未通过 [Apple 公证](https://support.apple.com/zh-cn/102445)，macOS 可能会阻止安装。只在信任来源时继续。扩展尚未上架 Chrome 网上应用店，首次安装需要在 Chrome 中启用开发者模式并加载扩展。
+> **安装前请了解**　安装包尚未使用 Developer ID 签名，也未通过 [Apple 公证](https://support.apple.com/zh-cn/102445)，macOS 可能会阻止安装。只在信任来源时继续。扩展尚未上架 Chrome 网上应用店，首次安装需要在 Chrome 中启用开发者模式并加载扩展。
 
 <details>
 <summary>手动安装或更新（如果 Agent 已装好 .pkg，请从第 2 步继续）</summary>
 
-1. 下载并核对[测试版安装包](https://github.com/ninja0404/x-media-copy/releases/tag/v0.5.3)后，双击 `X-Media-Copy-0.5.3-macOS.pkg`，按提示为当前用户安装。
+1. 下载并核对[安装包](https://github.com/ninja0404/x-media-copy/releases/tag/v0.5.3)后，双击 `X-Media-Copy-0.5.3-macOS.pkg`，按提示为当前用户安装。
 2. 在 Chrome 地址栏打开 `chrome://extensions/`，启用「开发者模式」，点击[加载已解压的扩展程序](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked)。
 3. 在目录选择窗口按 **⌘⇧G**，粘贴 `~/Library/Application Support/X Media Copy/extension`，按回车，选择该文件夹。
 4. 在 Chrome 工具栏的扩展菜单中打开「X 媒体复制」，确认显示 **v0.5.3** 和 **已就绪**，然后刷新已打开的 X 页面。
@@ -69,7 +67,7 @@
 
 Chrome 直接加载 `extension/`。`observe.js` 提取媒体字段，`media.js` 匹配并校验来源，`content.js` 负责选中媒体和计算可见范围，`controls.js` 渲染按钮和提示，`screenshot.js` 裁切可见画面并在本机绘制屏幕外的帖子内容，`hls.js` 解析清单并校验分片，`background.js` 下载和传输文件。`native/Clipboard.swift` 使用系统 AVFoundation 合成 MP4 和解码视频帧，使用 Image I/O 编码 GIF、AppKit 写入文件剪贴板。
 
-在装有 Xcode 命令行工具的 Mac 上运行 `./install.command --package`，会将双架构测试包生成到 `dist/`。直接运行 `./install.command` 会同时安装到当前用户目录。修改扩展后重新加载并刷新 X，修改助手后重新构建安装。将来上架时需核对商店分配的扩展 ID，再用匹配的公钥构建助手安装包。
+在装有 Xcode 命令行工具的 Mac 上运行 `./install.command --package`，会将双架构安装包生成到 `dist/`。直接运行 `./install.command` 会同时安装到当前用户目录。修改扩展后重新加载并刷新 X，修改助手后重新构建安装。将来上架时需核对商店分配的扩展 ID，再用匹配的公钥构建助手安装包。
 
 使用 Node.js 20 或更新版本在项目根目录运行以下命令。
 
@@ -82,7 +80,7 @@ XMC_TEST_SCALE=1 npm run test:e2e
 npm run test:package
 ```
 
-端到端测试在 Mac 上编译测试版助手，使用 FFmpeg 和 ffprobe 生成无声素材并检查动画。这些命令仅供开发测试使用。测试使用独立浏览器配置、模拟 X 响应和独立命名的剪贴板。截图测试默认使用 2 倍像素密度，设置 `XMC_TEST_SCALE=1` 可验证 1 倍屏。测试预授予测试扩展截图权限，在写入系统剪贴板前拦截 PNG，检查截图范围、屏幕外互动栏、滚动事件和切换标签页时的取消行为。媒体测试检查浮条定位、轮播裁切、原文件字节、GIF 帧数、时长、循环和无效输入。真实 X 页面与接收应用的兼容性需要另行验证。
+端到端测试在 Mac 上编译供测试使用的助手，使用 FFmpeg 和 ffprobe 生成无声素材并检查动画。这些命令仅供开发测试使用。测试使用独立浏览器配置、模拟 X 响应和独立命名的剪贴板。截图测试默认使用 2 倍像素密度，设置 `XMC_TEST_SCALE=1` 可验证 1 倍屏。测试预授予测试扩展截图权限，在写入系统剪贴板前拦截 PNG，检查截图范围、屏幕外互动栏、滚动事件和切换标签页时的取消行为。媒体测试检查浮条定位、轮播裁切、原文件字节、GIF 帧数、时长、循环和无效输入。真实 X 页面与接收应用的兼容性需要另行验证。
 
 安装包测试会构建并解包 `.pkg`，使用临时用户目录检查助手注册、可执行文件架构、动态库来源和 Chrome 握手协议，不修改实际安装。
 
